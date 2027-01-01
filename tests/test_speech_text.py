@@ -297,3 +297,38 @@ def test_a_stop_is_never_found_inside_a_sentence():
         for text in ("Take notes, and stop.", "Stop, I meant Tuesday.",
                      "Never mind, it's fine.", "Full stop at the end."):
             assert find_command(text, mode) is None, (mode, text)
+
+
+def test_screen_markdown_keeps_code_paths_globs_and_layout():
+    from speech_text import make_displayable
+
+    text = ("## **Where:**\n\n"
+            "*See* [the directory](https://example.invalid) and `names_with_underscores`.\n"
+            "~/Pictures/** with src/**/*.py and paths_with__underscores.\n"
+            "```python\n    print('**this stays**')\n    # and this\n```\n"
+            "**One sentence. Another sentence.**\n"
+            "Keep __init__.py, *.py and *.md, and [the chart](~/Pictures/a.png).")
+    assert make_displayable(text) == (
+        "Where:\n\nSee the directory (https://example.invalid) and names_with_underscores.\n"
+        "~/Pictures/** with src/**/*.py and paths_with__underscores.\n"
+        "    print('**this stays**')\n    # and this\n"
+        "One sentence. Another sentence.\n"
+        "Keep __init__.py, *.py and *.md, and the chart (~/Pictures/a.png).")
+
+
+def test_screen_markdown_preserves_literal_command_tokens():
+    from speech_text import make_displayable
+
+    text = ("find . -name '*report*'\n"
+            'find . -name "*report*"\n'
+            "ls *draft*.txt\n"
+            "Use **draft**.txt\n"
+            "Copy foo[0](x) and fn(a)[0](y)\n"
+            "**Keep this sentence**. See [the report](https://example.invalid).")
+    assert make_displayable(text) == (
+        "find . -name '*report*'\n"
+        'find . -name "*report*"\n'
+        "ls *draft*.txt\n"
+        "Use **draft**.txt\n"
+        "Copy foo[0](x) and fn(a)[0](y)\n"
+        "Keep this sentence. See the report (https://example.invalid).")

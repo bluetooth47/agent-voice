@@ -34,6 +34,10 @@ import permission_hook as hook
 from test_app_support_claude_crew_out import REC, probe
 from test_app_support_claude_turns import no_card, run_hook, world  # noqa: F401
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 CREW_NOTE = ("this command could pass work between agents as if you had, "
              "stepping round the Crew map")
 SHELL = {"tool": "shell", "what": "Runs commands."}
@@ -128,7 +132,10 @@ def test_a_search_rooted_above_them_is_refused_whatever_its_filters(world, monke
                       ("Glob", {"pattern": "agentvoice/cr*/*",
                                 "path": str(hook.RUNTIME_DIR.parent)})):
         decision, reason = answer(run_hook(monkeypatch, capsys, world, words(world), tool, inp))
-        assert decision == "deny" and "out of reach" in reason and "search" in reason, (tool, inp)
+        # Or refused a step earlier, once an agent has been started: the runtime
+        # folder also holds the prompts (permission_hook.private_store_check).
+        assert decision == "deny" and "search" in reason and (
+            "out of reach" in reason or "what your agents are told" in reason), (tool, inp)
 
 
 def test_a_relative_path_is_judged_in_the_folder_the_tool_runs_in(world, monkeypatch, capsys,

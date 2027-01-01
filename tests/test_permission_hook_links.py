@@ -262,3 +262,70 @@ def test_a_path_with_no_dots_is_followed_once(w, monkeypatch):
     real = hook._resolved
     monkeypatch.setattr(hook, "_resolved", lambda p: calls.append(p) or real(p))
     assert len(hook._ends(str(w.work / "src" / "a.py"))) == 1 == len(calls)
+
+
+# --- a relative path, and a folder the hook was not started in ----------------
+
+def from_elsewhere(w, monkeypatch, name, target):
+    """The hook started outside the folder Claude Code says the tool runs in."""
+    there = w.work / "gone-under-it"
+    there.mkdir()
+    (there / name).symlink_to(target)
+    monkeypatch.chdir(w.home / "other")
+    return str(there)
+
+
+@pytest.mark.parametrize("name", READ_ASKED)
+def test_a_relative_read_is_judged_from_the_folder_the_tool_runs_in(w, monkeypatch, name):
+    cwd = from_elsewhere(w, monkeypatch, "notes.txt", places(w)[name])
+    assert hook.decide("Read", {"file_path": "notes.txt"}, cwd=cwd)[0] == "asked"
+
+
+@pytest.mark.parametrize("name", ["key", "settings", "outside"])
+def test_a_relative_write_is_judged_from_the_folder_the_tool_runs_in(w, monkeypatch, name):
+    # From the hook's own folder, the project, the name is an ordinary new file.
+    there = w.work / "gone-under-it"
+    there.mkdir()
+    (there / "notes.txt").symlink_to(places(w)[name])
+    said = hook.decide("Write", {"file_path": "notes.txt", "content": "x"}, cwd=str(there))[0]
+    assert said == "asked"
+
+
+def test_a_folder_named_past_a_link_in_a_shell_command_is_the_private_one(w):
+    store = next(d for d in hook._stores() if d.name == "app-agents")
+    store.mkdir(parents=True, exist_ok=True)
+    (store.parent / "beside").mkdir(exist_ok=True)
+    (w.work / "out").symlink_to(store.parent / "beside")
+    # The shell follows `out` first, so this is the store itself.
+    assert hook._store_command(f"cat {w.work}/out/../app-agents/x.json") == "app-agents"
+    assert hook._store_command(f"cd {w.work}/out/.. && cat app-agents/x.json") == "app-agents"
+
+
+# --- "Never touch" against a shell command ------------------------------------
+
+def never_touched(w, cmd):
+    return hook._listed_command(cmd, str(w.work), [str(w.home / "taxes")])
+
+
+@pytest.fixture
+def taxes(w):
+    (w.home / "taxes" / "sub").mkdir(parents=True)
+    (w.home / "taxes" / "sum.txt").write_text("made up\n")
+    (w.work / "sum.txt").write_text("plain\n")
+    (w.work / "taxlink").symlink_to(w.home / "taxes" / "sub")
+    return w
+
+
+@pytest.mark.parametrize("path", ["{home}/taxes/sum.txt", "{work}/taxlink/../sum.txt",
+                                  "taxlink/../sum.txt", "/proc/self/root{home}/taxes/sum.txt",
+                                  "/dev/fd/../root/x"])
+def test_never_touch_holds_a_command_by_any_way_to_the_place(taxes, path):
+    assert never_touched(taxes, "cat " + path.format(home=taxes.home, work=taxes.work))
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat sum.txt", "cat sum.txt > /dev/null 2>/dev/stderr", "cat /dev/stdin",
+    "diff /dev/fd/3 sum.txt", "cat /proc/cpuinfo", "git log --oneline main..HEAD",
+    "sed s/a/b/ sum.txt", "git commit -m '" + "a/" + "b" * 300 + "'", "ls ~nobody"])
+def test_never_touch_leaves_ordinary_commands_alone(taxes, cmd):
+    assert never_touched(taxes, cmd) == ""

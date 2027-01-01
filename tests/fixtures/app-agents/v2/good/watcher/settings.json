@@ -1,0 +1,152 @@
+{
+  "page": 1,
+  "agent": "watcher",
+  "sections": [
+    {
+      "title": "Watching now",
+      "wide": true,
+      "parts": [
+        {
+          "part": "job-list",
+          "key": "watches",
+          "help": "These carry on after a restart.",
+          "add": "Watch something",
+          "stop": "Stop",
+          "empty": "Nothing is being watched.",
+          "does": "watch.list"
+        }
+      ]
+    },
+    {
+      "title": "What it tells you about",
+      "for": "watches",
+      "parts": [
+        {
+          "part": "switch",
+          "key": "finished",
+          "label": "Something finishes",
+          "default": true
+        },
+        {
+          "part": "switch",
+          "key": "answer",
+          "label": "Something needs your answer",
+          "default": true
+        },
+        {
+          "part": "switch",
+          "key": "error",
+          "label": "Something hits an error",
+          "default": true
+        },
+        {
+          "part": "switch",
+          "key": "stuck",
+          "label": "Something gets stuck",
+          "default": true
+        },
+        {
+          "part": "slider",
+          "key": "stuckAfter",
+          "label": "Call it stuck after",
+          "unit": "min",
+          "help": "No change for this long.",
+          "min": 5,
+          "max": 60,
+          "step": 5,
+          "default": 10,
+          "needs": "stuck"
+        }
+      ]
+    },
+    {
+      "title": "How it tells you",
+      "for": "watches",
+      "parts": [
+        {
+          "part": "switch",
+          "key": "desktop",
+          "label": "On this computer",
+          "default": true
+        },
+        {
+          "part": "switch",
+          "key": "phone",
+          "label": "On your phone",
+          "default": true
+        },
+        {
+          "part": "choice",
+          "key": "phoneText",
+          "label": "Phone messages say",
+          "options": [
+            {
+              "id": "that",
+              "label": "Only that something happened"
+            },
+            {
+              "id": "what",
+              "label": "What happened"
+            }
+          ],
+          "default": "that",
+          "needs": "phone"
+        },
+        {
+          "part": "switch",
+          "key": "quietOn",
+          "label": "Quiet hours",
+          "help": "It keeps watching, and tells you when they end.",
+          "default": false
+        },
+        {
+          "part": "time-range",
+          "key": "quiet",
+          "label": "Quiet from",
+          "default": [
+            "23:00",
+            "07:00"
+          ],
+          "needs": "quietOn"
+        },
+        {
+          "part": "button",
+          "key": "test",
+          "label": "Check that it reaches you",
+          "action": "Send a test",
+          "does": "notify.test"
+        }
+      ]
+    },
+    {
+      "title": "How it watches",
+      "for": "watches",
+      "parts": [
+        {
+          "part": "choice",
+          "key": "every",
+          "label": "How often it looks",
+          "options": [
+            {
+              "id": "10s",
+              "label": "10 seconds"
+            },
+            {
+              "id": "30s",
+              "label": "30 seconds"
+            },
+            {
+              "id": "1m",
+              "label": "1 minute"
+            },
+            {
+              "id": "5m",
+              "label": "5 minutes"
+            }
+          ],
+          "default": "30s"
+        }
+      ]
+    }
+  ]
+}

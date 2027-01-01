@@ -9,8 +9,8 @@ pushes.
 They check what the tests cannot: approving on the real tab, a real
 microphone, the live popup and Crew map, a card answered by a person, and
 real turns of the three example agents. Every step says what to do and what
-you should see. The guide for making an agent is
-[app-agents/recipe.md](app-agents/recipe.md); what each refusal means is at
+you should see. The guide is
+[app-agents/running.md](app-agents/running.md); what each refusal means is at
 its end.
 
 Keep two terminals open for the whole test:
@@ -38,8 +38,10 @@ The audit log is one JSON line per event: an application agent stopped is
    its card says the same, and the audit log has `app_refused` with
    `old-kernel`. The rest of this test needs 6.5 or later.
 3. **Typing.** Typing to an application agent is off while any of your
-   agents runs on a program with no permission hook (Codex, Gemini,
-   Antigravity, Copilot): that agent could type to it as you. For the typing
+   voice agents, or the main agent, runs on a program with no permission
+   hook (Codex, Gemini, Antigravity, Copilot): that agent could type to it as
+   you. An application agent on Antigravity doesn't count, since its closed
+   box can't type, unless the box doesn't work on this computer. For the typing
    steps, either move those agents to Claude Code for the test, or expect
    the popup to show "Typing to an application agent is off while …" where
    you would type, send nothing, and skip those steps.
@@ -57,7 +59,7 @@ yet and where to make one; the popup looks as before.
 
 ## Part 2. Installing and approving the examples
 
-4. **Copy the three examples** (the recipe's folder is
+4. **Copy the three examples** (their folder is
    `~/.config/agentvoice/app-agents/<id>/`):
 
    ```bash
@@ -67,19 +69,15 @@ yet and where to make one; the popup looks as before.
          ~/.config/agentvoice/app-agents/
    ```
 
-   Fit two of them to this machine before checking:
+   Approve the Visualizer as shipped. To try it with your own installed
+   design skill, add `"skills": [{"name": "<your skill>", "from": "installed"}]`
+   to its `manifest.json`, then approve the changes on Application Agents.
 
-   - **The visualizer's skill.** Its manifest names the skill
-     `sample-design`, a placeholder. Before approving, put there the name
-     of a skill of your own that is installed for Claude Code (one for
-     layout, colour or wording suits its instructions). If you have none,
-     remove its `skills` entry and the line of its `instructions.md` about
-     a design skill.
-   - **The file agent's folders.** It searches `~/Documents` and
-     `~/Projects`, first reads `~/Documents/INDEX.md` if you keep such a
-     list of what each folder is for, and may change that one file. If your
-     files or your list are elsewhere, change those paths in its
-     `manifest.json` and `instructions.md`.
+   **The file agent's folders.** It searches `~/Documents` and
+   `~/Projects`, first reads `~/Documents/INDEX.md` if you keep such a
+   list of what each folder is for, and may change that one file. If your
+   files or your list are elsewhere, change those paths in its
+   `manifest.json` and `instructions.md`.
 
    Then check each:
 
@@ -90,13 +88,13 @@ yet and where to make one; the popup looks as before.
    **See:** "no problems found (nothing was approved)" for each. If the
    check says the skill is not found where Claude Code finds skills, the
    name is not one installed for it; if it says the skill has a key in its
-   front matter that can run commands, it is telling the truth (recipe,
-   `skills`).
+   front matter that can run commands, it is telling the truth (running.md,
+   its table).
 
-5. **A fourth, from the recipe alone.** Make one more agent of your own
-   from `recipe.md` (its "speller" is the smallest), and check it the same
+5. **A fourth, from the skill alone.** Make one more agent of your own
+   with the skill `make-app-agent`, and check it the same
    way. **See:** either "no problems found", or a sentence that says what to
-   change, which the recipe's table explains. Note anywhere the recipe was
+   change, which the table in running.md explains. Note anywhere the skill was
    unclear: that was X4's question, which is now yours.
 
 6. **The tab.** Open **Application Agents**. **See:** four cards, each
@@ -288,7 +286,7 @@ checked, and allowed after.
     or Copilot have no hook: there it is not refused (SECURITY.md).
 
 27. **Putting the notes back by hand.** Only you can do this. Follow the
-    recipe's "Putting its notes back by hand": the visualizer approved,
+    "Putting its notes back by hand": the visualizer approved,
     idle, any fresh folder moved aside, then
     `mv ~/.local/share/agentvoice/agents/.trash/visualizer-<time> ~/.local/share/agentvoice/agents/visualizer`.
     **See:** `notes/hand-test.md` is back, and `agentvoice app show

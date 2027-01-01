@@ -32,6 +32,8 @@ Column {
   property string value: ""
   property int holdMs: 5000
   property bool wrap: false
+  // The chosen chip in the accent's tint, framed, not in bold grey. Needs `wrap`.
+  property bool tinted: false
 
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -75,7 +77,7 @@ Column {
     if (choice.holding) holdTimer.restart()
     choice.committed(v)
   }
-  readonly property bool wraps: wrap && width > 0 && measure.implicitWidth > width
+  readonly property bool wraps: wrap && width > 0 && (tinted ? options.length > 0 : measure.implicitWidth > width)
 
   Item {
     width: choice.wraps ? choice.width : group.implicitWidth
@@ -144,14 +146,25 @@ Column {
       Repeater {
         model: choice.wraps ? choice.options : []
         Button {
+          id: chip
           required property var modelData
           required property int index
+          readonly property bool on: group.optionValue(modelData) === choice.shown
+          Rectangle {
+            z: -1
+            anchors.fill: parent
+            visible: choice.tinted && chip.on
+            radius: Style.cornerRadius
+            color: Qt.rgba(choice.accent.r, choice.accent.g, choice.accent.b, 0.16)
+            border.width: 1
+            border.color: Qt.rgba(choice.accent.r, choice.accent.g, choice.accent.b, 0.65)
+          }
           text: group.optionLabel(modelData)
           iconText: group.optionIcon(modelData)
           tooltipText: group.optionTooltip(modelData)
-          selected: group.optionValue(modelData) === choice.shown
+          selected: on && !choice.tinted
           hasCursor: flow.activeFocus && flow.cursor === index
-          bordered: true
+          bordered: !(choice.tinted && on)
           foreground: choice.foreground
           accent: choice.accent
           fontFamily: choice.fontFamily

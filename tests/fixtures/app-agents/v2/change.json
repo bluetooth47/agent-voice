@@ -1,0 +1,271 @@
+{
+  "about": "agentvoice app change ID: one JSON line on stdin, one JSON line on stdout. exit is the exit status.",
+  "cases": {
+    "set": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 7,
+        "values": {
+          "limit": 3
+        }
+      },
+      "out": {
+        "ok": true,
+        "rev": 8,
+        "undo": {
+          "op": "set",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rev": 8,
+          "values": {
+            "limit": 5
+          }
+        },
+        "said": "Saved."
+      },
+      "exit": 0
+    },
+    "set-loosens": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 8,
+        "values": {
+          "neverTouch": []
+        }
+      },
+      "out": {
+        "ok": false,
+        "code": "loosens",
+        "why": "This lets File agent do more than it can now.",
+        "confirm": "cccccccccccccccccccccccccccccccc",
+        "loosens": [
+          {
+            "key": "neverTouch",
+            "label": "Never touch",
+            "was": [
+              "~/Documents/taxes"
+            ],
+            "now": []
+          }
+        ]
+      },
+      "exit": 1
+    },
+    "set-confirmed": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 8,
+        "values": {
+          "neverTouch": []
+        },
+        "confirm": "cccccccccccccccccccccccccccccccc"
+      },
+      "out": {
+        "ok": true,
+        "rev": 9,
+        "undo": {
+          "op": "set",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rev": 9,
+          "values": {
+            "neverTouch": [
+              "~/Documents/taxes"
+            ]
+          }
+        },
+        "said": "Saved."
+      },
+      "exit": 0
+    },
+    "set-item": {
+      "id": "watcher",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item": "w1a2b3c4d",
+        "rev": 3,
+        "values": {
+          "quietOn": true
+        }
+      },
+      "out": {
+        "ok": true,
+        "rev": 4,
+        "undo": {
+          "op": "set",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "item": "w1a2b3c4d",
+          "rev": 4,
+          "values": {
+            "quietOn": false
+          }
+        },
+        "said": "Saved."
+      },
+      "exit": 0
+    },
+    "stop": {
+      "id": "watcher",
+      "in": {
+        "op": "stop",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item": "w5e6f7a8b",
+        "rev": 1
+      },
+      "out": {
+        "ok": true,
+        "rev": 0,
+        "undo": {
+          "op": "restore",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "item": "w5e6f7a8b",
+          "rev": 2
+        },
+        "said": "Stopped watching spider-bot.zip."
+      },
+      "exit": 0
+    },
+    "do": {
+      "id": "file-agent",
+      "in": {
+        "op": "do",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "does": "index.rebuild"
+      },
+      "out": {
+        "ok": true,
+        "rev": 0,
+        "undo": null,
+        "said": "Rebuilding the index."
+      },
+      "exit": 0
+    },
+    "start": {
+      "id": "web-agent",
+      "in": {
+        "op": "start",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "out": {
+        "ok": true,
+        "rev": 1,
+        "undo": null,
+        "said": ""
+      },
+      "exit": 0
+    },
+    "restore": {
+      "id": "watcher",
+      "in": {
+        "op": "restore",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item": "w5e6f7a8b",
+        "rev": 2
+      },
+      "out": {
+        "ok": true,
+        "rev": 3,
+        "undo": null,
+        "said": "Watching spider-bot.zip again."
+      },
+      "exit": 0
+    },
+    "too-big": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 8,
+        "values": {
+          "neverTouch": [
+            "~/x"
+          ]
+        }
+      },
+      "out": {
+        "ok": false,
+        "code": "too-big",
+        "why": "That is more than can be saved. Nothing was changed."
+      },
+      "exit": 1
+    },
+    "stale": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 7,
+        "values": {
+          "limit": 9
+        }
+      },
+      "out": {
+        "ok": false,
+        "code": "stale",
+        "why": "It changed since this page read it. Look again, then change it."
+      },
+      "exit": 1
+    },
+    "unreadable": {
+      "id": "notes-helper",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 0,
+        "values": {
+          "tidy": "self"
+        }
+      },
+      "out": {
+        "ok": false,
+        "code": "unreadable",
+        "why": "Its saved choices can't be read, so nothing can be changed. Start them again below."
+      },
+      "exit": 1
+    },
+    "reset": {
+      "id": "notes-helper",
+      "in": {
+        "op": "reset",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "out": {
+        "ok": false,
+        "code": "loosens",
+        "why": "This throws away every choice you made for Notes helper, its rules included.",
+        "confirm": "cccccccccccccccccccccccccccccccc",
+        "loosens": [
+          {
+            "key": "mayChange",
+            "label": "May change",
+            "was": null,
+            "now": []
+          }
+        ]
+      },
+      "exit": 1
+    },
+    "not-the-page": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 8,
+        "values": {
+          "limit": 9
+        }
+      },
+      "out": {
+        "ok": false,
+        "code": "not-page",
+        "why": "Settings are changed on the Application Agents page only."
+      },
+      "exit": 1
+    }
+  }
+}

@@ -1,4 +1,5 @@
-"""Focused application agents on Antigravity: told their job, not held to it.
+"""Focused application agents on Antigravity: held to their folders by a
+closed box (tests/test_agy_box.py), told the rest.
 
 What has to hold:
 
@@ -67,6 +68,55 @@ def test_the_brief_names_private_paths_and_an_unreadable_list_opens_nothing(tmp_
     assert "open no file at all" in text
 
 
+class FakeBox:
+    """A box as the adapter uses one, noting what is done with it."""
+    argv, chat, chat_id, place = ["the-box"], None, "", None
+
+    def __init__(self, saved=(), not_saved=(), made=(), ends=True):
+        self.log, self.got, self.ends = [], (list(saved), list(not_saved), list(made)), ends
+
+    def began_chat(self, chat_id):
+        pass
+
+    def stop(self):
+        self.log.append("stop")
+
+    def ended(self):
+        return self.ends
+
+    def judge_again(self, spec, sets):
+        self.log.append("judged again")
+
+    def collect(self):
+        self.log.append("collect")
+        return self.got
+
+    def launched(self):
+        pass
+
+    def release(self):
+        self.stop()
+        self.log.append("close" if self.ends else "later")
+        if self.place is not None:
+            self.place.release()
+
+
+def boxed(monkeypatch, **kw):
+    """Every box from now on is a FakeBox; the list of them."""
+    import agy_sandbox
+    import paths
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", paths.DATA_DIR / "app-agents")
+    made = []
+
+    def prepare(spec, agent, sets, place, grant):
+        assert place.fd is not None, "it has the agent's one place"
+        made.append(FakeBox(**kw))
+        made[-1].place = place
+        return made[-1]
+    monkeypatch.setattr(agy_sandbox, "prepare", prepare)
+    return made
+
+
 # --- the recorded turns -----------------------------------------------------------------
 
 def replay(monkeypatch, world, name, allow=True, **values):  # noqa: F811
@@ -83,9 +133,9 @@ def replay(monkeypatch, world, name, allow=True, **values):  # noqa: F811
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
     monkeypatch.setattr("adapters.antigravity.Drain", lambda stream: None)
     text = (TURN / f"{name}-turn.ndjson").read_text()
-    text = text.replace("/person/", f"{world.home}/").replace("/scratch/claude", str(world.claude))
+    text = text.replace("/person/", f"{world.home}/").replace("/scratch/claude", "/run/agentvoice")
     proc = AcpProc(text.splitlines(keepends=True))
-    argvs, posted = [], []
+    argvs, posted, boxes = [], [], boxed(monkeypatch)
     monkeypatch.setattr("adapters.antigravity.subprocess.Popen",
                         lambda argv, **k: argvs.append(argv) or proc)
 
@@ -100,7 +150,8 @@ def replay(monkeypatch, world, name, allow=True, **values):  # noqa: F811
                       fingerprint=s["fingerprint"])
     a.app_changes = tuple(s["changes"])
     chunks = list(a.send("the request"))
-    assert argvs == [["agy", "acp"]], "nothing of the turn in argv"
+    assert argvs == [["the-box"]], "in its box, and nothing of the turn in argv"
+    assert boxes[0].log[-1] == "close" and boxes[0].log.count("collect") == 1
     assert not [c.error for c in chunks if c.error] and chunks[-1].done
     prompt = next(m for m in proc.sent() if m.get("method") == "session/prompt")
     return chunks, prompt["params"]["prompt"][0]["text"], posted, focused.read(name)
@@ -131,10 +182,10 @@ def test_the_visualizers_turn(monkeypatch, world):  # noqa: F811
     chunks, prompt, posted, log = replay(monkeypatch, world, "visualizer")
     svg = f"{world.home}/Pictures/agent-visuals/2026-12-22-blue-circle.svg"
     assert [c["summary"] for c in posted] == [svg], "its write came up as a card"
-    assert f'{world.claude}/skills/sample-design/SKILL.md' in prompt
+    assert "/run/agentvoice/skills/sample-design/SKILL.md" in prompt, "where it is in the box"
     assert prompt.count("agent-visuals/**") == 1, "the brief in place of where_line"
     assert [(x["tool"], x["what"], x["how"], x["outside"]) for x in log] == [
-        ("read", f"{world.claude}/skills/sample-design/SKILL.md", "done", ""),
+        ("read", "/run/agentvoice/skills/sample-design/SKILL.md", "done", ""),
         ("edit", svg, "done", "")]
 
 
@@ -161,6 +212,7 @@ def test_an_approved_launch_with_one_thing_wrong_starts_nothing(monkeypatch, wor
     folder = put(world, model={"program": "agy"})
     approve(world)
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
+    boxed(monkeypatch)
     started = []
 
     def popen(argv, **k):
@@ -173,7 +225,7 @@ def test_an_approved_launch_with_one_thing_wrong_starts_nothing(monkeypatch, wor
         return adapters.load("agy", level=level, cwd=str(world.tmp), named="web-agent",
                              caller=caller, fingerprint=s["fingerprint"])
     list(launch().send("hello"))
-    assert started == [["agy", "acp"]], "the launch is good before the change"
+    assert started == [["the-box"]], "the launch is good before the change"
     started.clear()
     a = launch(caller="main" if change == "caller" else "=person",
                level="trusted" if change == "trusted" else "ask")
@@ -187,7 +239,7 @@ def test_an_approved_launch_with_one_thing_wrong_starts_nothing(monkeypatch, wor
         approve(world, program="claude")
     chunks = list(a.send("hello"))
     assert started == [] and len(chunks) == 1
-    want = {"caller": "only you can use it", "trusted": "at Ask only",
+    want = {"caller": "has not let agents ask it", "trusted": "at Ask only",
             "no_tools": "at Ask only"}.get(change, "nothing was started: ")
     assert want in chunks[0].error
 
@@ -250,17 +302,63 @@ def test_the_log_keeps_the_last_ones_and_goes_with_the_agent(monkeypatch, tmp_pa
 
 # --- typing ----------------------------------------------------------------------------------
 
-def test_typing_to_a_focused_agent_works_and_to_another_is_refused(world):  # noqa: F811
-    """It has no permission hook, so it could type to another application
-    agent as the person. A line to itself gains it nothing. Mutation: drop
-    the `target` test and the focused agent itself cannot be typed to."""
+@pytest.mark.parametrize("boxed_here", [True, False])
+def test_typing_beside_an_agent_in_the_closed_box(world, monkeypatch, boxed_here):  # noqa: F811
+    """In its box it can't type as the person (bench/app-agents/
+    test_agy_box_real.py), so it turns typing off for nobody. Where the box is not
+    known to work it does, but for a line to itself. Mutation: is_boxed True."""
+    import agy_sandbox
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: boxed_here)
     put(world, model={"program": "agy"})
     approve(world)
     cfg = runtime.Config()
     assert cfg.app_typing_refusal("web-agent") == ""
     why = cfg.app_typing_refusal("file-agent")
-    assert "agy" in why and "Web" in why
     assert cfg.app_typing_refusal() == why
+    assert why == "" if boxed_here else "agy" in why and "Web" in why
+
+
+@pytest.mark.parametrize("program", ["agy", "codex", "gemini", "copilot"])
+@pytest.mark.parametrize("who", ["main", "voice"])
+def test_the_box_is_no_excuse_for_a_main_or_voice_agent(world, monkeypatch, who, program):  # noqa: F811
+    import adapters
+    import agy_sandbox
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: True)
+    monkeypatch.setattr(adapters, "main_program",
+                        lambda setting=None: program if who == "main" else "claude")
+    write(world, voiceAgents=[{"id": "sora", "name": "sora",
+                               "agent": program if who == "voice" else "claude"}])
+    put(world, model={"program": "agy"})
+    approve(world)
+    assert program in runtime.Config().app_typing_refusal()
+
+
+def test_the_box_is_known_to_work_only_as_it_was_tried(monkeypatch, tmp_path):
+    import agy_sandbox
+    import paths
+    monkeypatch.setattr(paths, "RUNTIME_DIR", tmp_path)
+    monkeypatch.setattr(agy_sandbox, "agy_path", lambda: "/usr/bin/agy")
+    monkeypatch.setattr(agy_sandbox, "_marks", lambda exe: [exe, 1])
+    assert not agy_sandbox.known_to_work(), "never tried"
+    keep = tmp_path / "agy-box/works.json"
+    keep.parent.mkdir()
+    for text, known in (('["/usr/bin/agy", 1]', True), ('["/usr/bin/agy", 2]', False), ("{", False)):
+        keep.write_text(text)
+        assert agy_sandbox.known_to_work() is known
+    monkeypatch.setattr(agy_sandbox, "_marks", lambda exe: 1 / 0)
+    assert not agy_sandbox.known_to_work()
+
+
+def test_a_box_not_known_to_work_is_tried_and_counts_as_none(monkeypatch):
+    import agy_sandbox
+    tried = []
+    monkeypatch.setattr(agy_sandbox, "try_soon", lambda: tried.append(1))
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: False)
+    assert not appagents.is_boxed("agy") and tried == [1]
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: True)
+    assert appagents.is_boxed("agy") and tried == [1]
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: 1 / 0)
+    assert not any(map(appagents.is_boxed, ("agy", "codex", "claude", "nothing", "")))
 
 
 def test_only_antigravity_is_focused():

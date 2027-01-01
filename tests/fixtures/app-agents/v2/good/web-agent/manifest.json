@@ -1,0 +1,28 @@
+{
+  "manifest": 2,
+  "id": "web-agent",
+  "name": "Web agent",
+  "wakePhrase": "web agent",
+  "short": "Looks things up",
+  "job": "Looks things up on the web and answers briefly, with its sources and how sure it is.",
+  "about": "Looks things up on the web and answers briefly, with its sources and how sure it is.",
+  "say": "Web agent, what changed in the newest Hyprland release?",
+  "model": {
+    "program": "agy"
+  },
+  "level": "trusted",
+  "tools": [
+    "web"
+  ],
+  "instructions": "instructions.md",
+  "reply": {
+    "shape": [
+      "answer",
+      "sources",
+      "how sure"
+    ],
+    "maxChars": 1200
+  },
+  "settings": "settings.json",
+  "notes": "none"
+}

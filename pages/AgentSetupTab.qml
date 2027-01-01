@@ -26,6 +26,7 @@ Column {
   property bool active: false
 
   width: parent ? parent.width : 0
+  spacing: Style.space(10)
 
   // --- the agent, as this tab reads it -------------------------------------------
   readonly property bool isMain: a.isMain
@@ -153,6 +154,14 @@ Column {
     // Clearing both is what hands the turn back from an endpoint.
     if (String(s.setting("endpointUrl", "")) !== "") s.put("endpointUrl", "")
     if (String(s.setting("endpointModel", "")) !== "") s.put("endpointModel", "")
+  }
+
+  // What of this agent's was changed outside these pages and still waits.
+  HeldLine {
+    id: waiting
+    s: page.s
+    who: page.a.agentId
+    kinds: ["level", "enabled", "projectDir", "endpointUrl", "endpointIsAgent"]
   }
 
   CardGrid {
@@ -496,6 +505,7 @@ Column {
             Accessible.role: Accessible.Heading
             Accessible.name: text
           }
+          AppText { s: page.s; tone: "alert"; font.pixelSize: Style.font.caption; lineHeight: 1; text: waiting.waits(["field:" + page.a.agentId + ":endpointUrl", "field:" + page.a.agentId + ":endpointIsAgent"]) }
           EndpointEditor {
             width: parent.width
             keeper: page.s
@@ -554,7 +564,7 @@ Column {
         width: parent.width
         stacked: true
         label: "Level"
-        hint: page.level === "trusted"
+        hint: waiting.first([page.isMain ? "level:main:" + page.s.mainKey : "level:" + page.a.agentId], page.level === "trusted"
               ? (page.isMain ? "Nothing is asked. A spoken sentence can edit files and run commands here with nothing able to stop it."
                             : "Nothing is asked. A sentence starting with “" + page.wake + "” can edit files and run commands in its folder.")
               : page.level === "edits"
@@ -563,7 +573,7 @@ Column {
                   ? page.s.programLabel(page.program) +
                     " cannot put a question on screen, so it is held read-only and may refuse work rather than ask."
                   : "Every change is asked about on screen. An unanswered question is denied." +
-                    (page.isMain ? "" : " Its own level: what you allow the main agent does not carry over.")
+                    (page.isMain ? "" : " Its own level: what you allow the main agent does not carry over."), true)
         help: (page.posture !== "" ? "In force: " + page.posture + ".\n\n" : "") +
               "Reading is free except for keys, credentials and shell history. Under " +
               "“edits”, files that make something else run — .git/hooks, .envrc, " +
@@ -647,7 +657,7 @@ Column {
         width: parent.width
         stacked: true
         label: "Project folder"
-        hint: "Where it works. A new folder starts a new conversation."
+        hint: waiting.first(["field:" + page.a.agentId + ":projectDir"], "Where it works. A new folder starts a new conversation.")
         help: "History is kept per project, so changing the folder starts afresh."
         changed: page.isMain ? page.s.changed("projectDir") : page.projectDir !== ""
         foreground: page.s.foreground

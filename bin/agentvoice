@@ -30,7 +30,7 @@
 #   agentvoice calibrate           can this room support barge-in?
 #   agentvoice monitor             live wake-word scores, for tuning
 #   agentvoice voice fetch|sample|remove <voice>   the Voice page's library
-#   agentvoice permit <id> allow|allow-session|deny   answer a pending permission request (an allow only from the overlay)
+#   agentvoice permit <id> allow|allow-session|allow-loosen|deny   answer a pending permission request (an allow only from the overlay)
 #   agentvoice pending             the request waiting for an answer, as JSON
 #   agentvoice endpoint ...        clean, models, test, key: the endpoint editor
 #   agentvoice pass TO [--from ID] < brief   pass the conversation to agent TO
@@ -40,6 +40,8 @@
 #   agentvoice app list|show ID [--json]   the application agents, and why each
 #                                  is or is not approved (the tab's poll)
 #   agentvoice app check PATH      is this manifest folder valid (approves nothing)
+#   agentvoice app change ID       change what you chose for it (one JSON line
+#                                  on stdin; only from its settings page)
 #   agentvoice app revoke ID       drop its approval and every link to it
 #   agentvoice app remove ID       revoke it, then move its folder to .trash/
 #   agentvoice app wake-check      the measured wake-phrase check (on demand, slow)
@@ -311,24 +313,46 @@ case "${1:-status}" in
     # that will not fire, or a room where you would rather not talk. The text
     # comes on stdin, never argv -- /proc/<pid>/cmdline is readable by every
     # account on the machine.
-    #   echo "what's on my calendar" | agentvoice type [AGENT_ID] [--line] [--chat ID]
-    # A name at the start routes it, as it does spoken: "Sora, ...".
+    #   echo "what's on my calendar" | agentvoice type [AGENT_ID] [--line] [--chat ID] [--literal] [--id ID]
+    # A name at the start routes it, as it does spoken: "Sora, ...". With
+    # --literal the whole line goes to AGENT_ID without command parsing.
     # --chat (the Chats page's composer): into that saved chat, whatever the
     # agent's current one is -- the daemon continues it first, by the same
     # rules as `chats continue`, or refuses the message.
-    agent="${2:-main}"
-    [[ $agent =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "usage: agentvoice type [AGENT_ID] [--line] [--chat ID] < text" >&2; exit 2; }
-    line="" chat=""
-    set -- "${@:3}"
+    # --id lets the composer match a refusal to the line it sent.
+    type_usage='usage: agentvoice type [AGENT_ID] [--line] [--chat ID] [--literal] [--id ID] < text'
+    agent=main line='' chat='' literal='' message_id=''
+    shift
+    if (( $# )) && [[ $1 != --* ]]; then
+      agent="${1:-main}"
+      shift
+    fi
+    [[ $agent =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "$type_usage" >&2; exit 2; }
     while (( $# )); do
       case $1 in
         --line) line=1; shift ;;
-        --chat) [[ ${2:-} =~ ^[0-9a-f]{16}$ ]] || { echo "usage: agentvoice type [AGENT_ID] [--line] [--chat ID] < text" >&2; exit 2; }
+        --literal) literal=1; shift ;;
+        --chat) [[ ${2:-} =~ ^[0-9a-f]{16}$ ]] || { echo "$type_usage" >&2; exit 2; }
                 chat=$2; shift 2 ;;
-        *) echo "usage: agentvoice type [AGENT_ID] [--line] [--chat ID] < text" >&2; exit 2 ;;
+        --id) [[ ${2:-} =~ ^[0-9a-fA-F]{16}$ ]] || { echo "$type_usage" >&2; exit 2; }
+              message_id=$2; shift 2 ;;
+        *) echo "$type_usage" >&2; exit 2 ;;
       esac
     done
     active || { echo "agentvoice is not running" >&2; exit 1; }
+    # Only early feedback from the published snapshot. The daemon still
+    # judges every line, including ones routed by a name in the message.
+    if [[ -r $STATE ]] && reason=$(jq -er --arg id "$agent" '
+        select(.app_agents | type == "array")
+        | select(any(.app_agents[]; .id == $id))
+        | select(.app_typing_ok == null or (.app_typing_ok | type == "array"))
+        | select(all(.app_typing_ok[]?; . != $id))
+        | .app_typing | strings | select(length > 0)
+        | explode | map(select(. >= 32 and (. < 127 or . > 159))) | implode
+      ' "$STATE" 2>/dev/null); then
+      printf '%s\n' "$reason" >&2
+      exit 1
+    fi
     if [[ -n $line ]]; then
       # One line, so a caller that cannot close stdin (the panel) is not
       # left waiting for an end of file.
@@ -341,7 +365,7 @@ case "${1:-status}" in
     ( umask 077
       mkdir -p "$RUNDIR/typed"
       name="$(date +%s%N)-$$"
-      printf '%s\n%s' "$agent${chat:+ $chat}" "$text" > "$RUNDIR/typed/$name.tmp" &&
+      printf '%s\n%s' "$agent${chat:+ $chat}${literal:+ literal}${message_id:+ id=$message_id}" "$text" > "$RUNDIR/typed/$name.tmp" &&
         mv -f "$RUNDIR/typed/$name.tmp" "$RUNDIR/typed/$name.msg" )
     ;;
   try)
@@ -387,7 +411,7 @@ case "${1:-status}" in
     # Answer a pending permission request. The overlay calls this; a person
     # at a terminal can still say no with it, and nobody can say yes with it
     # from anywhere but the overlay (phase M7).
-    #   agentvoice permit <id> allow|allow-session|deny
+    #   agentvoice permit <id> allow|allow-session|allow-loosen|deny
     # Since M7 the answer goes to the daemon over its card socket, not into a
     # file any process could write. The daemon checks who sent it: an allow
     # counts only from a process the live Omarchy shell started itself, with
@@ -401,8 +425,8 @@ case "${1:-status}" in
     # worktree, which had no .pyc to hide it).
     id="${2:-}"; verdict="${3:-deny}"
     # The id is checked rather than trusted, as it always was.
-    if [[ ! $id =~ ^[0-9a-f]{12}$ ]] || [[ ! $verdict =~ ^(allow|allow-session|deny)$ ]]; then
-      echo "usage: agentvoice permit <id> allow|allow-session|deny   (id is 12 hex characters)" >&2
+    if [[ ! $id =~ ^[0-9a-f]{12}$ ]] || [[ ! $verdict =~ ^(allow|allow-session|allow-loosen|deny)$ ]]; then
+      echo "usage: agentvoice permit <id> allow|allow-session|allow-loosen|deny   (id is 12 hex characters)" >&2
       exit 2
     fi
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
@@ -505,15 +529,31 @@ case "${1:-status}" in
     # here. `check` reads a folder and approves nothing; `revoke` is the one
     # writer of crewLinks outside the Crew map (through `omarchy bar set`, as
     # the pages write), and the tab's Revoke and Remove both run it.
-    #   agentvoice app list [--json]
+    #   agentvoice app list [--json [--page]]
     #   agentvoice app show ID [--json]
     #   agentvoice app check PATH [--json]
+    #   agentvoice app draw PATH [--show]    a draft's page, in a scratch folder
     #   agentvoice app revoke ID
     #   agentvoice app remove ID
     #   agentvoice app wake-check [--json]
+    #   agentvoice app change ID < request    from the settings page only: the
+    #     daemon checks who sent it as it checks an allow, and saves it itself,
+    #     so this runs cards.py as `permit` does (-I -B, exec).
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
     PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
     [[ -x $PY ]] || PY=python3
+    if [[ ${2:-} == change ]]; then
+      [[ $# -eq 3 ]] || { echo "usage: agentvoice app change ID   (one JSON request on stdin)" >&2; exit 2; }
+      exec "$PY" -I -B "$REPO/daemon/cards.py" change "$3"
+    fi
+    #   agentvoice app confirm < request      from Agent Voice's own pages only,
+    #     checked the same way: what the person confirms, takes back, or is
+    #     about to save (hold.py).
+    if [[ ${2:-} == confirm ]]; then
+      [[ $# -eq 2 ]] || { echo "usage: agentvoice app confirm   (one JSON request on stdin)" >&2; exit 2; }
+      exec "$PY" -I -B "$REPO/daemon/cards.py" confirm
+    fi
+    #   agentvoice app held --json [--page]   what waits to be confirmed
     exec "$PY" "$REPO/daemon/runtime.py" "$@"
     ;;
   tools)

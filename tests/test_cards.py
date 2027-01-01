@@ -120,22 +120,56 @@ class TestDesk:
 
     def test_silence_is_none_and_an_answer_after_it_is_too_late(self):
         desk = _desk()
-        t, card = cardhelp.post_async(desk, {"tool": "Bash"}, timeout=0.3)
-        s = _shown(desk, card["id"])
-        t.join(5)
-        assert card["answer"] is None
-        assert desk.answer(card["id"], "allow", s["nonce"], s["digest"],
-                           verified=True) == (False, f"no question {card['id']} is waiting")
+        s: dict = {}
+        cardhelp.answer_when_up(desk, None, seen=s)
+        assert desk.post({"tool": "Bash"}, 0.3) is None
+        assert desk.answer(s["id"], "allow", s["nonce"], s["digest"],
+                           verified=True) == (False, f"no question {s['id']} is waiting")
 
-    def test_a_stop_takes_the_card_down(self):
-        desk = _desk()
-        t0 = time.monotonic()
-        assert desk.post({"tool": "Bash"}, 10, stop=lambda: True) is None
-        assert time.monotonic() - t0 < 1 and desk.pending() == []
+    @pytest.mark.parametrize("raises", [False, True])
+    def test_stopped_before_posting_puts_up_nothing(self, raises):
+        summoned, lines = [], []
+        desk = cards.Desk(summon=summoned.append, log=lines.append)
 
-    def test_a_stop_that_raises_is_a_stop(self):
+        def stop():
+            if raises:
+                raise RuntimeError
+            return True
+
+        assert desk.post({"tool": "Bash"}, 10, stop=stop) is None
+        assert desk.pending() == summoned == lines == []
+
+    @pytest.mark.parametrize("raises", [False, True])
+    def test_stopped_after_registering_summons_nothing(self, raises):
+        summoned, up = [], []
+        desk = cards.Desk(summon=summoned.append)
+        desk.on_up = lambda: up.extend(desk.pending())
+
+        def stop():
+            if raises and up:
+                raise RuntimeError
+            return bool(up)
+
+        assert desk.post({"tool": "Bash"}, 10, stop=stop) is None
+        assert len(up) == 1 and desk.pending() == summoned == []
+
+    def test_stopped_while_up_takes_the_card_down(self):
         desk = _desk()
-        assert desk.post({"tool": "Bash"}, 10, stop=lambda: 1 / 0) is None
+        up, stop = threading.Event(), threading.Event()
+        answer = []
+        t = threading.Thread(target=lambda: answer.append(desk.post(
+            {"tool": "Bash"}, 5, on_posted=up.set, stop=stop.is_set)), daemon=True)
+        t.start()
+        try:
+            assert up.wait(2)
+            cid = desk.pending()[0]["id"]
+            shown = _shown(desk, cid)
+        finally:
+            stop.set()
+            t.join(2)
+        assert answer == [None] and desk.pending() == []
+        assert desk.answer(cid, "allow", shown["nonce"], shown["digest"],
+                           verified=True) == (False, f"no question {cid} is waiting")
 
     def test_locked_when_asked_is_a_no_at_once_and_nothing_is_shown(self):
         shown = []
@@ -381,12 +415,11 @@ class TestWhoMayAnswer:
 
     def test_an_expired_card_cannot_be_answered(self, tmp_path, decoy):
         with cardhelp.live_desk(tmp_path, _verifier(tmp_path, decoy)) as desk:
-            t, card = cardhelp.post_async(desk, {"tool": "Bash"}, timeout=0.5)
-            s = _shown(desk, card["id"])
-            t.join(5)
-            got = _fake_shell(tmp_path, {"id": card["id"], "verdict": "allow",
+            s: dict = {}
+            cardhelp.answer_when_up(desk, None, seen=s)
+            assert desk.post({"tool": "Bash"}, 0.5) is None
+            got = _fake_shell(tmp_path, {"id": s["id"], "verdict": "allow",
                                          "nonce": s["nonce"], "digest": s["digest"]})
-        assert card["answer"] is None
         assert got["permit"]["rc"] == 1 and "no question" in got["permit"]["err"]
 
     def test_a_changed_card_is_denied(self, tmp_path, decoy):
@@ -448,9 +481,10 @@ class TestWhoMayAsk:
         """permission_hook.py as Claude Code runs it, over the socket: a yes
         from the panel is an allow, silence a deny."""
         env = {**os.environ, "XDG_RUNTIME_DIR": str(tmp_path),
-               "AGENTVOICE_PERMISSION_TIMEOUT": "1.5", "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+               "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
 
-        def run_hook():
+        def run_hook(card_time):
+            env["AGENTVOICE_PERMISSION_TIMEOUT"] = card_time
             r = subprocess.run([sys.executable, str(ROOT / "daemon" / "permission_hook.py"),
                                 "claude"],
                                input=json.dumps({"tool_name": "Bash",
@@ -460,10 +494,12 @@ class TestWhoMayAsk:
 
         with cardhelp.live_desk(tmp_path, _verifier(tmp_path, os.getpid())) as desk:
             seen = {}
-            cardhelp.answer_after(desk, 0.0, "allow", seen=seen)
-            assert run_hook()["permissionDecision"] == "allow"
+            cardhelp.answer_when_up(desk, "allow", seen=seen)
+            # The hook, another process, counts its own time: it gets plenty
+            # for the yes, and a short one only for the silence.
+            assert run_hook("30")["permissionDecision"] == "allow"
             assert seen["summary"] == "make" and seen["tool"] == "Bash"
-            out = run_hook()
+            out = run_hook("1.5")
             assert out["permissionDecision"] == "deny"
             assert "Nobody answered" in out["permissionDecisionReason"]
             assert desk.pending() == []
@@ -528,6 +564,40 @@ class TestWhoMayAsk:
 
 
 class TestTheSocket:
+    def test_a_show_is_logged_only_when_the_panel_check_changes(self, monkeypatch):
+        import struct
+        from types import SimpleNamespace
+
+        lines = []
+        desk = _desk(log=lines.append)
+        listener = cards.Listener(desk, cards.Verifier())
+        monkeypatch.setattr(cards, "peer_pidfd", lambda conn: None)
+        checks = [(True, ""), (True, ""), (False, "unchecked"), (False, "unchecked"),
+                  (False, "different reason"), (True, "")]
+        monkeypatch.setattr(listener.verifier, "panel", lambda *args: checks.pop(0))
+        t, card = cardhelp.post_async(desk, {"tool": "Bash", "summary": "private words"})
+        cid = card["id"]
+        try:
+            replies = []
+            for _ in range(len(checks)):
+                conn = SimpleNamespace(
+                    settimeout=lambda _: None, close=lambda: None,
+                    getsockopt=lambda *args: struct.pack("3i", os.getpid(), os.getuid(), os.getgid()),
+                    recv=lambda _: json.dumps({"op": "show", "id": cid}).encode() + b"\n",
+                    sendall=lambda data: replies.append(json.loads(data)))
+                assert listener._readers.acquire(blocking=False)
+                listener._one(conn)
+            assert [r["verified"] for r in replies] == [True, True, False, False, False, True]
+            assert [line for line in lines if " shown" in line] == [
+                f"card {cid} shown to the panel",
+                f"card {cid} shown, unchecked: unchecked",
+                f"card {cid} shown, unchecked: different reason",
+                f"card {cid} shown to the panel",
+            ]
+        finally:
+            desk.answer(cid, "deny")
+            t.join(5)
+
     def test_it_is_private(self, tmp_path):
         with cardhelp.live_desk(tmp_path):
             sock = tmp_path / "agentvoice" / "cards" / cards.SOCKET_NAME
@@ -893,7 +963,8 @@ def test_the_journal_says_why_a_card_came_down():
     locked = {"now": False}
     desk = cards.Desk(summon=lambda cid: None, is_locked=lambda: locked["now"], log=lines.append)
     assert desk.post({"tool": "Bash"}, 0.2) is None
-    assert desk.post({"tool": "Bash"}, 10, stop=lambda: True) is None
+    stop = threading.Event()
+    assert desk.post({"tool": "Bash"}, 10, on_posted=stop.set, stop=stop.is_set) is None
     t, card = cardhelp.post_async(desk, {"tool": "Bash"})
     locked["now"] = True
     t.join(5)

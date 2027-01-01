@@ -111,8 +111,10 @@ DESTRUCTIVE: dict[str, tuple[dict[str, list[str]], list[re.Pattern]]] = {
     # then moved to .trash/ (a move, not a delete, but the agent is gone from
     # the list). Both start only from runRevoke(), which only the two wrappers
     # revokeAgent() and removeAgent() call, and only a DangerButton's
-    # onConfirmed calls those. The move is started only by moveToTrash(),
-    # which only revokeDone() calls, after a revoke that worked.
+    # onConfirmed calls those. runRevoke() may have to wait for a write still on
+    # its way, so the start itself is startRevoke(), which a timer tries again:
+    # it does nothing without the job runRevoke() alone sets
+    # (test_app_agents_page.py).
     "app revoke": ({"ApplicationAgentsPage.qml": ["runRevoke"]},
                    [call("revokeAgent"), call("removeAgent"), call("runRevoke"), start("revoker")]),
     # `agentvoice app remove ID` (the daemon revokes, then moves the folder to
@@ -158,6 +160,7 @@ WRAPPERS = {("AgentFolders.qml", "function remove"), ("AgentFolders.qml", "funct
             ("pages/ApplicationAgentsPage.qml", "function revokeAgent"),
             ("pages/ApplicationAgentsPage.qml", "function removeAgent"),
             ("pages/ApplicationAgentsPage.qml", "function runRevoke"),
+            ("pages/ApplicationAgentsPage.qml", "function startRevoke"),
             ("pages/ApplicationAgentsPage.qml", "function revokeDone")}
 
 
@@ -239,6 +242,22 @@ def test_the_buttons_that_confirm_are_danger_buttons():
                         re.search(r"agents\W+trash|chats\W+delete|--uninstall|remove|reset", body):
                     wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} ToolConfirm "
                                  f"doing something other than a tool switch")
+            elif el == "AppConfirm":
+                # The daemon's second question about an application agent's own
+                # settings: its yes may only send the asked request again, with
+                # the token that came with it (test_app_agents_page.py).
+                # And the one that lets the other agents ask an agent its program
+                # can't hold: its yes writes only what its warning was drawn from.
+                anyway = path.name == "AppAskAnyway.qml" and re.match(
+                    r"\s*\{ var q = anyway\.question; anyway\.question = null; anyway\.said = anyway\.page\.allowAskAnyway\(q\) \}\n",
+                    s.src[m.end():])
+                # Under a setting (ui/parts/PartSlot) it goes up through the board's
+                # answer(), which only sends it on to that same function, and
+                # only for the setting that was asked about.
+                slot = path.name == "PartSlot.qml" and re.match(
+                    r"\s*\{ room\.yes = true; row\.board\.answer\(row\.item, row\.key, true\) \}\n", s.src[m.end():])
+                if not anyway and not slot and not re.match(r"\s*page\.confirmAsked\(\)\n", s.src[m.end():]):
+                    wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} AppConfirm doing something else")
             elif el != "DangerButton":
                 wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} on {el}")
     assert wrong == [], wrong

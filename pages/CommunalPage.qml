@@ -46,6 +46,12 @@ Column {
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
+  HeldLine {
+    id: waiting
+    s: page.s
+    kinds: ["never", "communal", "tool", "skill"]
+    who: "*"
+  }
 
   readonly property string tab: ["who", "preview", "tools", "skills", "notes", "chats"].includes(s.communalTab)
                                 ? s.communalTab : "rules"
@@ -165,6 +171,127 @@ Column {
     }
   }
 
+  // The shared "never touch" list (the app agents v2 contract, section 4). What
+  // holds agents to it is the permission hook (daemon/apprules.py), which reads
+  // it at every call. Written here alone.
+  SettingRow {
+    objectName: "communalNever"
+    width: parent.width
+    stacked: true
+    label: "Never touch"
+    hint: "Files and folders for no agent. Agents on Claude Code are refused them whatever their level; " +
+          "agents on other programs and other tool servers are only told. This does not stop a determined agent " +
+          "at “Trust everything”, or any other that can run commands: a command can read a file directly, " +
+          "so what is checked there only stops accidents."
+    help: "A folder means everything in it, wherever a link to it is. It holds from an agent's next action, " +
+          "but an agent keeps what it has read already. A shell command that names a listed place is refused. " +
+          "A file or folder whose name is not ordinary text is refused too, as it could be taken for another. " +
+          "An application agent can have a list of its own as well, on its page."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+    Column {
+      width: parent.width
+      spacing: Style.space(6)
+      Text {
+        objectName: "neverProblem"
+        width: parent.width
+        visible: page.neverProblem !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: "This list can't be used (" + page.neverProblem + "), so agents on Claude Code can open, search and " +
+              "change no file until it is mended or cleared."
+        color: page.s.urgent
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      AppNotice {
+        objectName: "neverUnreadable"
+        s: page.s
+        tone: "alert"
+        words: page.neverProblem === "" ? page.neverReportWhy(page.neverShared) : ""
+        action: "Open Application Agents"
+        onActed: page.s.goTo("appagents", "", "")
+      }
+      DangerButton {
+        objectName: "neverClear"
+        visible: page.neverProblem !== ""
+        text: "Clear the list"
+        question: "Really clear it? Every place on it opens up again."
+        confirmText: "Clear"
+        maxWidth: parent.width
+        foreground: page.s.foreground
+        urgent: page.s.urgent
+        fontFamily: page.s.fontFamily
+        onConfirmed: { page.neverNote = ""; page.s.put("neverTouch", []) }
+      }
+      Repeater {
+        model: page.neverProblem === "" ? page.neverRaw : []
+        delegate: Flow {
+          id: neverItem
+          required property var modelData
+          width: parent.width
+          spacing: Style.space(8)
+          Text {
+            width: Math.min(implicitWidth, parent.width)
+            wrapMode: Text.WrapAnywhere
+            textFormat: Text.PlainText
+            text: String(neverItem.modelData)
+            color: page.s.foreground
+            font.family: "monospace"
+            font.pixelSize: Style.font.caption
+          }
+          DangerButton {
+            objectName: "neverRemove"
+            text: "Remove"
+            tooltipText: "Let agents reach " + String(neverItem.modelData) + " again"
+            question: "Really let agents reach " + String(neverItem.modelData) + " again?"
+            confirmText: "Remove"
+            maxWidth: neverItem.width
+            foreground: page.s.foreground
+            urgent: page.s.urgent
+            fontFamily: page.s.fontFamily
+            onConfirmed: page.removeNever(String(neverItem.modelData))
+          }
+        }
+      }
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        visible: page.neverProblem === ""
+        TextField {
+          id: neverField
+          objectName: "neverField"
+          width: Math.min(parent.width, Style.space(320))
+          placeholderText: "e.g. ~/Documents/taxes"
+          foreground: page.s.foreground
+          font.family: page.s.fontFamily
+          Accessible.name: "A file or folder no agent may touch"
+          onAccepted: if (page.addNever(text)) text = ""
+        }
+        ActionButton {
+          objectName: "neverAdd"
+          text: "Add"
+          bordered: true
+          focusable: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onClicked: if (page.addNever(neverField.text)) neverField.text = ""
+        }
+      }
+      Text {
+        objectName: "neverNote"
+        width: parent.width
+        visible: page.neverNote !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: page.neverNote
+        color: page.s.urgent
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+    }
+  }
+
   Process { id: opener }
 
   SettingRow {
@@ -250,6 +377,70 @@ Column {
       }
     }
   }
+  }
+
+  // --- Never touch -----------------------------------------------------------------------
+  readonly property var neverRaw: s.setting("neverTouch", [])
+  property var neverShared: null
+  function neverReportWhy(shared) {
+    return shared && shared.state === "unreadable" && typeof shared.why === "string" ? shared.why : ""
+  }
+  Timer {
+    interval: 5000
+    running: page.visible && page.tab === "rules"
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: if (!neverReader.running) neverReader.running = true
+  }
+  Process {
+    id: neverReader
+    command: ["agentvoice", "app", "list", "--json", "--page"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { page.neverShared = JSON.parse(String(text).trim().split("\n").pop()).shared || null } catch (e) {}
+      }
+    }
+  }
+  property string neverNote: ""
+  // What appagents.invisible refuses, character for character (test_never_page.py).
+  readonly property var unseen: /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\ud804[\udcbd\udccd]|\ud80d[\udc30-\udc3f]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|[\udb40-\udb43][\udc00-\udfff]/
+  // Why one entry is not a place: what runtime.Config.never_touch refuses,
+  // since one bad entry stops every file tool.
+  function placeProblem(p) {
+    if (typeof p !== "string" || !/^(~|~\/.+|\/.*)$/.test(p)) return "a place starts with ~/ or /"
+    if (p.length > 512) return "it is too long"
+    if (page.unseen.test(p)) return "it holds a character that can't be seen"
+    if (p === "/") return "that is everything on this computer"
+    if (p !== "~" && p.split("/").slice(1).some(function(x) { return x === "" || x === "." || x === ".." }))
+      return "write it plainly, with no .., // or / at the end"
+    return ""
+  }
+  readonly property string neverProblem: {
+    var raw = page.neverRaw
+    if (!Array.isArray(raw)) return "it is not a list"
+    if (raw.length > 64) return "it holds more than 64 places"
+    for (var i = 0; i < raw.length; i++) {
+      var why = page.placeProblem(raw[i])
+      if (why !== "") return "“" + String(raw[i]).slice(0, 60) + "”: " + why
+      if (raw.indexOf(raw[i]) !== i) return "it names a place twice"
+    }
+    return ""
+  }
+  function addNever(text) {
+    var p = String(text).trim()
+    if (p.length > 1) p = p.replace(/\/+$/, "")
+    if (p === "") { page.neverNote = "Type the file or folder first."; return false }
+    var why = page.placeProblem(p)
+    if (why === "" && page.neverRaw.indexOf(p) >= 0) why = "it is on the list already"
+    if (why === "" && page.neverRaw.length >= 64) why = "the list holds 64 places at most"
+    page.neverNote = why === "" ? "" : "Not added: " + why + "."
+    if (why !== "") return false
+    page.s.put("neverTouch", page.neverRaw.concat([p]))
+    return true
+  }
+  function removeNever(p) {
+    page.neverNote = ""
+    page.s.put("neverTouch", page.neverRaw.filter(function(x) { return x !== p }))
   }
 
   // --- Who gets it (M15) -----------------------------------------------------------------
@@ -348,8 +539,8 @@ Column {
         ToggleRow {
           width: parent.width
           label: modelData.label + (modelData.enabled ? "" : " (switched off)")
-          hint: parent.on ? "Told the communal rules and defaults; given the communal skills."
-                          : "Told nothing from Communal, and given no communal skill."
+          hint: waiting.first(["communal:" + modelData.id], parent.on ? "Told the communal rules and defaults; given the communal skills."
+                          : "Told nothing from Communal, and given no communal skill.", true)
           help: "Read on the agent's next request; an idle agent's process is let go so it starts " +
                 "with the change. A conversation already under way keeps what it was told before: " +
                 "text already sent cannot be recalled, which is what Start fresh is for."
@@ -548,8 +739,8 @@ Column {
       objectName: "set-desktopTools"
       width: parent.width
       label: "Desktop tools"
-      hint: "Claude Code agents can open apps, move and close windows, switch workspaces, " +
-            "play and pause, change the volume, notify, use the clipboard and see the screen."
+      hint: waiting.first(["tool:*:desktop"], "Claude Code agents can open apps, move and close windows, switch workspaces, " +
+            "play and pause, change the volume, notify, use the clipboard and see the screen.", true)
       help: "Each tool goes through the agent's own permission level, like anything " +
             "else it does: listing windows is free, a change is asked about below " +
             "Trusted, reading the clipboard is asked about below Trusted, and a " +
@@ -568,7 +759,7 @@ Column {
       objectName: "set-browserTools"
       width: parent.width
       label: "Browser"
-      hint: "Claude Code agents can use Claude in Chrome: your own browser, signed in as you."
+      hint: waiting.first(["tool:*:browser"], "Claude Code agents can use Claude in Chrome: your own browser, signed in as you.", true)
       help: "Reading pages, finding things and scrolling follow the agent's permission " +
             "level. Anything whose own description says it sends, buys, posts, books, " +
             "deletes or the like, running code in a page, uploading a file, and any " +
@@ -587,8 +778,8 @@ Column {
       objectName: "set-omarchySkill"
       width: parent.width
       label: "Omarchy skill"
-      hint: "Agents know this machine's omarchy commands and keybindings, so “open a " +
-            "scratchpad” or “next background” is one command, not a search."
+      hint: waiting.first(["tool:*:omarchySkill"], "Agents know this machine's omarchy commands and keybindings, so “open a " +
+            "scratchpad” or “next background” is one command, not a search.", true)
       help: "Built from the commands installed here at install time, and again when " +
             "Omarchy updates. Claude Code loads it as a skill for the voice session only; " +
             "Codex, Gemini, Antigravity and Copilot get a shorter list in their " +
@@ -605,8 +796,8 @@ Column {
       objectName: "set-agentvoiceSkill"
       width: parent.width
       label: "Agent Voice skill"
-      hint: "Agents can look up how Agent Voice works (its spoken commands, wake phrases and " +
-            "settings) instead of guessing. It explains; it starts nothing."
+      hint: waiting.first(["tool:*:agentvoiceSkill"], "Agents can look up how Agent Voice works (its spoken commands, wake phrases and " +
+            "settings) instead of guessing. It explains; it starts nothing.", true)
       help: "Built from the daemon's own tables, so it matches what is installed, and built " +
             "again when a command, a wake phrase or a setting changes. Claude Code loads it " +
             "as a skill for the voice session only; Codex, Gemini, Antigravity and Copilot " +
@@ -689,10 +880,10 @@ Column {
         ToggleRow {
           width: parent.width
           label: shared.modelData.name + (shared.modelData.kind === "cli" ? " · command-line tool" : " · MCP server")
-          hint: !shared.modelData.found ? shared.modelData.name + " is not on PATH."
+          hint: waiting.first(["tool:*:" + shared.modelData.id], !shared.modelData.found ? shared.modelData.name + " is not on PATH."
                 : shared.changed ? "Changed since it was turned on, so it is off until it is turned on again."
                 : shared.approved ? "On for every agent that can use it, unless its own switch says off."
-                : "Off for every agent, unless its own switch says on."
+                : "Off for every agent, unless its own switch says on.", true)
           checked: shared.approved
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily

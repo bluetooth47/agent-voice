@@ -40,8 +40,8 @@ import run  # noqa: E402
 import scratch  # noqa: E402
 from adapters.claude_code import ClaudeCode  # noqa: E402
 
-WEB = ROOT / "docs/app-agents/examples/web-agent"
-FILES = ROOT / "docs/app-agents/examples/file-agent"
+WEB = ROOT / "tests/fixtures/app-agents/v1/web-agent"
+FILES = ROOT / "tests/fixtures/app-agents/v1/file-agent"
 FP = "0123456789abcdef0123456789abcdef"
 
 
@@ -231,11 +231,14 @@ def test_prepare_refuses_a_manifest_that_app_check_refuses(fakehome, tmp_path, m
 # --- 7. one typed task, end to end, with a fake claude ----------------------------
 
 #: A `claude` that speaks stream-json: an init that lists what it was given
-#: (`--tools`) and the version the daemon's guard was recorded on, then one
+#: (`--tools`) and the version the daemon's guard was recorded on (as `--version` says too), then one
 #: answer per turn after a pause long enough for a lock poll to land in it.
 FAKE_CLAUDE = r'''#!/usr/bin/python3
 import json, os, sys, time
 args = sys.argv[1:]
+if args == ["--version"]:                   # `agentvoice app list` asks; no launch
+    print(os.environ["FAKE_CLAUDE_VERSION"] + " (Claude Code)")
+    sys.exit()
 with open(os.environ["FAKE_CLAUDE_LOG"], "a") as f:
     f.write(json.dumps(args) + "\n")
 tools = []

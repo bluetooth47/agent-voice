@@ -1,0 +1,5 @@
+{"case":"turn finished","type":"assistant","timestamp":"2026-12-27T22:51:26.216Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"<x>"}]}}
+{"case":"turn finished","type":"system","subtype":"turn_duration","timestamp":"2026-12-27T22:51:26.232Z"}
+{"case":"retrying","type":"system","subtype":"api_error","retryAttempt":1,"error":{"status":429,"isNetworkDown":false}}
+{"case":"stopped by a limit (made with a local stub)","type":"assistant","isApiErrorMessage":true,"error":"rate_limit","apiErrorStatus":429,"message":{"model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"<x>"}]}}
+{"case":"background work ended","type":"user","origin":{"kind":"task-notification"},"message":{"content":"<x>"}}

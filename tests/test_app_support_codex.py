@@ -36,7 +36,7 @@ from adapters.codex import Codex
 from test_app_running import approve, put, world  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "app-agents" / "codex"
 ALL = {who: {r: appagents.ENFORCED for r in rules} for who, rules in appagents.RULES.items()}
 

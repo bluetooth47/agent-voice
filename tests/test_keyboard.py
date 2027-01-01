@@ -17,7 +17,8 @@ from qml_scan import ROOT, scan
 # popup (Panel.qml) and the readout (Hud.qml) are not pages and keep a
 # keyboard model of their own (Omarchy's panel cursor), so they are not here.
 OVERLAY = sorted([ROOT / "Settings.qml", ROOT / "Setup.qml", ROOT / "Chats.qml"]
-                 + list((ROOT / "pages").glob("*.qml")) + list((ROOT / "ui").glob("*.qml")))
+                 + list((ROOT / "pages").glob("*.qml")) + list((ROOT / "ui").glob("*.qml"))
+                 + list((ROOT / "ui" / "parts").glob("*.qml")))
 
 
 def _rel(p: Path) -> str:
@@ -85,7 +86,11 @@ CURSOR_CONTROLS = {"ui/SegmentedChoice.qml", "ui/TabStrip.qml", "ui/ToggleChips.
 # The permission card's two allows stay pointer-only, so a keypress meant for
 # something else can never approve a card; Deny is reachable. phaseM29notes.md
 # records it as an open issue.
-POINTER_ONLY_ALLOWS = {('Settings.qml', '"Allow once"'), ('Settings.qml', '"Allow all in this chat"')}
+POINTER_ONLY_ALLOWS = {('Settings.qml', '"Allow once"'), ('Settings.qml', '"Allow all in this chat"'),
+                       # The yes, and the second yes, to a change an application
+                       # agent proposes: the same card, the same reason. Their
+                       # words depend on how many settings it changes.
+                       ('ui/AppProposal.qml', '')}
 
 
 def test_every_button_is_an_actionbutton():
@@ -185,6 +190,8 @@ KEYBOARD_ELSEWHERE = {
     ("ui/SkillCard.qml", "function(mouse)"): "Ctrl+M opens Move to…",
     ("ui/VoiceSlider.qml", "function(m)"): "the arrow keys, PgUp/PgDn, Home/End",
     ("ui/SliderRow.qml", "knob.startTyping()"): "Enter on the slider",
+    ("ui/parts/ChoicePart.qml", "rows.forceActiveFocus()"): "Up/Down and Space or Enter on the list",
+    ("ui/parts/SliderPart.qml", "part.type()"): "Enter on the slider",
     ("ui/MenuList.qml", "menu.choose(entry.index)"): "Up/Down/j/k and Enter",
     ("ui/SettingsSearch.qml", "search.choose(row.index)"): "Up/Down and Enter in the box",
     ("ui/SidebarNav.qml", "nav.picked(entry.modelData.id)"): "Up/Down/j/k on the list",
@@ -375,3 +382,14 @@ def test_the_check_microphone_button_is_reached_and_named():
     assert re.search(r'^\s*text:\s*"Check microphone"\s*$', own, re.M)
     assert re.search(r'^\s*accessibleName:\s*"[^"]+"\s*$', own, re.M)
     assert re.search(r"^\s*onClicked:\s*page\.s\.checkMicrophone\(\)\s*$", own, re.M)
+
+
+def test_permission_detail_scrolls_from_the_keyboard_and_does_not_approve():
+    sc = scan(ROOT / "Settings.qml")
+    detail = sc.src.split("id: cmdScroll", 1)[1].split("id: cmd\n", 1)[0]
+    assert "activeFocusOnTab: contentHeight > height" in detail
+    assert "Accessible.name:" in detail
+    for key in ("Up", "Down", "PageUp", "PageDown", "Home", "End"):
+        assert f"Qt.Key_{key}" in detail
+    assert "cmdScroll.activeFocus" in sc.src
+    assert "root.answer(" not in detail

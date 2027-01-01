@@ -21,7 +21,7 @@ What has to hold:
 - an agent with no excluded paths, a voice agent and the main agent are not
   judged at all, and their hook never imports the matcher (amendment 7).
 
-Every manifest is a scratch copy of docs/app-agents/examples, the settings a
+Every manifest is a scratch copy of tests/fixtures/app-agents/v1, the settings a
 scratch shell.json, the fingerprint key a fixed test key; cards go to the
 in-process desk conftest installs, so a test can say none was put up.
 """
@@ -46,8 +46,12 @@ import permission_hook as hook
 import runtime
 import tooldetect
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-20T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
@@ -417,10 +421,19 @@ def test_the_check_comes_straight_after_the_gate():
     at = calls[0].lineno
     early = [n for n in ast.walk(fn) if isinstance(n, ast.Return) and n.lineno < at]
     # The only returns above it are the gate's own refusal, the agents'
-    # trash's (G1, 2026-12-21: a denial for every agent) and the name check's.
+    # trash's (G1, 2026-12-21: a denial for every agent), a search tool's by
+    # name, a file that is not there or not to be told, the private stores'
+    # (a denial too) and the name check's.
     assert sorted(ast.unparse(r) for r in early) == [
-        "return ('deny', gate.refusal)", "return _not_given_denial(why)",
-        "return _trash_denial(trash_why)"]
+        "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return ('deny', odd)", "return _hidden_denial()",
+        "return _hidden_denial() if hides else _store_denial(store_why)",
+        "return _hidden_denial() if hides else _trash_denial(trash_why)",
+        # the trash's and the stores' again, for a search: denials in other words
+        "return _looked_denial(tool_name, tool_input)", "return _looked_denial(tool_name, tool_input)",
+        "return _not_given_denial(why)",
+        # the rules' refusals that don't depend on the file, given before it is
+        # looked for (a denial too)
+        "return _ruled_denial(why)"]
 
 
 # --- fails closed --------------------------------------------------------------------
@@ -625,7 +638,7 @@ sys.path.insert(0, sys.argv[1] + "/daemon")
 import paths, runtime, tooldetect
 tooldetect.tool_key()
 root = paths.CONFIG_DIR / "app-agents"
-shutil.copytree(Path(sys.argv[1]) / "docs/app-agents/examples/file-agent", root / "file-agent")
+shutil.copytree(Path(sys.argv[1]) / "tests/fixtures/app-agents/v1/file-agent", root / "file-agent")
 f = root / "file-agent" / "manifest.json"
 m = json.loads(f.read_text()); m["level"] = "trusted"; f.write_text(json.dumps(m))
 entry = {"id": runtime.PLUGIN_ID, "permissions": {"claude": "trusted"}}
@@ -637,6 +650,11 @@ entry["appAgentApprovals"] = [{"id": a.id, "fingerprint": a.fingerprint, "parts"
     "approved": a.manifest, "level": "trusted", "listen": True, "program": "", "model": "",
     "effort": "", "at": "2026-12-20T10:00:00Z"}]
 paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [entry]}}}))
+if "unconfirmed" not in sys.argv:
+    # The hook is a process of its own, so what is saved has to be confirmed.
+    sys.path.insert(0, sys.argv[1] + "/tests")
+    import holdhelp
+    assert holdhelp.confirm()["ok"]
 print(a.fingerprint)
 """
 
@@ -695,6 +713,12 @@ def test_the_real_hook_refuses_an_excluded_read_and_allows_a_plain_one(tmp_path,
         assert out["permissionDecisionReason"].startswith("agentvoice: excluded: ")
         assert "(rule env-files, pattern .env*)" in out["permissionDecisionReason"]
         assert hook_says("notes.txt")["permissionDecision"] == "allow"
+        # The approval becomes held while it runs (hold.py): the next tool of
+        # the very same process is refused.
+        (Path(env["XDG_DATA_HOME"]) / "agentvoice" / "confirmed" / "record.json").unlink()
+        out = hook_says("notes.txt")
+        assert out["permissionDecision"] == "deny"
+        assert "Waiting for you to confirm" in out["permissionDecisionReason"]
     finally:
         marks.close()
         shutil.rmtree(short, ignore_errors=True)
@@ -981,3 +1005,40 @@ def test_a_folder_that_says_it_is_not_there_but_is_refuses(world, monkeypatch, a
 
     monkeypatch.setattr(os, "scandir", lying)
     refused(hook.decide("Read", {"file_path": str(folder / "report.txt")}, SID))
+
+
+# --- an asked agent is held to its asker's excluded paths too ----------------------
+
+def asked_by_one_with_paths(world, monkeypatch, **target):
+    """The file agent (excluded paths, the ignore file) asks `drawer`, which
+    has none of its own. This process is the drawer's guard."""
+    put(world)
+    approve(world)
+    put(world, "drawer", level="trusted", **target)
+    manifest = world.root / "drawer" / "manifest.json"
+    m = json.loads(manifest.read_text())
+    m.pop("excludedPaths", None)
+    m.update(id="drawer", name="Drawer", wakePhrase="hey drawer", job="Draws pictures.")
+    manifest.write_text(json.dumps(m))
+    fp = approve(world, "drawer")
+    argv(monkeypatch, "claude", "drawer", "file-agent+=person", fp)
+    monkeypatch.setattr(runtime.Config, "caller_refusal", lambda *a, **k: "")
+    return hook._app_gate()
+
+
+@pytest.mark.parametrize("path", ["private/diary.txt", "plain/a.txt"])
+def test_an_asked_agent_may_not_open_what_its_asker_may_not(world, monkeypatch, path):
+    gate = asked_by_one_with_paths(world, monkeypatch)
+    assert gate.refusal == "" and gate.spec["excludedPaths"] is False
+    why = hook.exclusion_refusal("Read", {"file_path": str(world.docs / path)}, gate)
+    if path.startswith("private"):
+        assert "~/Documents/private/" in why
+    else:
+        assert why == ""
+    assert "cannot be checked" in hook.exclusion_refusal("Bash", {"command": "ls"}, gate)
+
+
+def test_an_asker_that_cannot_be_checked_refuses(world, monkeypatch):
+    gate = asked_by_one_with_paths(world, monkeypatch)
+    gate.caller = "nobody+=person"
+    assert "can't be checked" in hook.exclusion_refusal("Read", {"file_path": "/etc/hosts"}, gate)

@@ -356,6 +356,15 @@ Column {
       return x.native === true || c.delivery !== "none"
     }
 
+    HeldLine {
+      id: waiting
+      s: page.s
+      who: page.target
+      kinds: ["tool", "skill"]
+    }
+    // One it follows from every agent's switches waits with those.
+    function toolIds(key, choice) { return ["tool:" + page.target + ":" + key].concat(choice === "inherit" ? ["tool:*:" + key] : []) }
+
     Text {
       width: parent.width
       visible: toolsTab.c === null || page.catalogError !== ""
@@ -485,7 +494,7 @@ Column {
             stacked: width > 0 && width < Style.space(440)
             onStackedChanged: page.refit(builtRow, builtChoice)
             label: modelData.label
-            hint: !modelData.can ? modelData.why_not : ""
+            hint: waiting.first(toolsTab.toolIds(modelData.key, modelData.choice), !modelData.can ? modelData.why_not : "")
             help: !modelData.can ? "" : [modelData.choice === "inherit" ? "Follows the switch for every agent (Communal → Tools)."
                                                                         : page.name + "'s own switch.",
                                          modelData.asks, modelData.how].filter(Boolean).join(" ")
@@ -608,7 +617,7 @@ Column {
               onStackedChanged: page.refit(foundRow, foundChoice)
               label: found.modelData.name + (found.modelData.kind === "cli" ? " · command-line tool" : " · MCP server")
               hint: page.asked !== null && page.asked.id === found.modelData.id ? "Looking at what every agent has…"
-                    : page.toolAlert(found.modelData)
+                    : waiting.first(toolsTab.toolIds(found.modelData.id, found.modelData.choice), page.toolAlert(found.modelData))
               help: page.toolHelp(found.modelData)
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
@@ -813,8 +822,8 @@ Column {
             title: modelData.name
             subtitle: modelData.description
             badge: page.skillWhere(modelData)
-            status: page.communalStatus(modelData)
-            statusUrgent: modelData.problem !== ""
+            status: waiting.first(["skill:" + page.target + ":" + modelData.name], page.communalStatus(modelData))
+            statusUrgent: modelData.problem !== "" || waiting.waits(["skill:" + page.target + ":" + modelData.name]) !== ""
             fix: page.s.skillFix(modelData.problem)
             dimmed: !modelData.delivered
             details: page.skillDetails(modelData)
@@ -897,8 +906,8 @@ Column {
             title: modelData.name
             subtitle: modelData.description
             badge: page.skillWhere(modelData)
-            status: page.skillStatus(modelData)
-            statusUrgent: modelData.problem !== ""
+            status: waiting.first(["skill:" + page.target + ":" + modelData.name], page.skillStatus(modelData))
+            statusUrgent: modelData.problem !== "" || waiting.waits(["skill:" + page.target + ":" + modelData.name]) !== ""
             fix: page.s.skillFix(modelData.problem)
             dimmed: !modelData.delivered
             details: page.skillDetails(modelData)

@@ -1,28 +1,31 @@
-"""Focused application agents: told their rules, not held to them.
+"""Focused application agents: held to their folders, told the rest.
 
 A program whose support table answers "focused: <what stands in for it>"
 (Antigravity, adapters/antigravity.py) runs an application agent for the
-person only, at Ask only. Nothing there is a lock. This module is the two
-stand-ins:
+person only, at Ask only, and only in a closed box (agy_sandbox.py). The box is
+the lock on files. This module is what goes with it:
 
+- `LINE`, `BRIEF`, `DISCLOSURE`: what the box cannot stop, in the words the person reads before
+  approving and wherever the page says what is held;
 - `brief(spec, skills, cwd)`: the approved manifest as standing instructions;
 - `Did`: what the program's own stream says a turn did, kept per agent
   (`record`, `read`) and drawn on its card. After the fact, and only what the
   program reports: a sub-agent of its own is one line, its steps unseen
   (seen on agy 1.6.2, 2026-12-22).
-  An agent with a shell or file tools could change the file, so it is a
-  help to the person and never evidence for a decision.
+  A help to the person and never evidence for a decision.
 
-What still holds on any program is the daemon's: the approval, who may reach
-it, the lock, the stop, no launch extras.
+What holds on any program is the daemon's: the approval, who may reach it, the
+lock, the stop, no launch extras.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import stat
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import paths
@@ -39,6 +42,27 @@ SECRETS = ("Never open, list, search or quote secrets, and never the folders the
            "files, private keys, passwords and password stores, sign-in and token files, "
            "browser profiles, wallets, and Agent Voice's own folders.")
 
+#: Shown whole before approving, and never called enforced. Each sentence is
+#: something a recorded turn or a test showed (tests/fixtures/app-agents/
+#: antigravity/box/, bench/app-agents/test_agy_box_real.py). Another wording of what the
+#: person accepts is the person's to agree to.
+DISCLOSURE = (
+    "Antigravity runs in a closed box. It can read and change only its own scratch folder, "
+    "which is emptied after each answer, and the folders you let it use. It does not ask you "
+    "before doing that.\n\n"
+    "The box cannot stop two things. The agent can read your Antigravity Google sign-in. And "
+    "it is connected to Google, so anything it can read could be sent out through Google. "
+    # The person's sentence, word for word (2026-12-28, when they let agents ask).
+    "If something turns the agent against you in two chats, it can pass what it knows from one "
+    "to the other through Google, or between two agents running at once.\n\n"
+    "Which tools it uses is checked by Antigravity itself. If that check does not load, it may "
+    "run commands, still inside the box.")
+
+#: The top line, in place of "Its rules are enforced", and the one short line
+#: for its card and the Crew map, which opens DISCLOSURE (the person's words).
+LINE = "Held to its folders only"
+BRIEF = "It can read your Google sign-in, and what it reads could be sent out through Google."
+
 ITEMS_MAX = 40          # kept per agent
 WHAT_MAX = 200          # characters of what each touched
 TURN_MAX = 200          # calls followed in one turn
@@ -50,6 +74,65 @@ def tool_words(tool: str) -> str:
     if tool.startswith("cli:"):
         return f"running the command {tool[4:]}"
     return TOOL_WORDS.get(tool, "")
+
+
+def desktop_theme(spec: dict) -> str:
+    """The current palette, only for an app agent that chose `theme`."""
+    import appsettings
+
+    settings = spec.get("settings") or {}
+    values = settings.get("values") or {}
+    if settings.get("why") or not any(
+        p["part"] in ("choice", "menu") and values.get(p["key"]) == "theme"
+        for p in appsettings.parts_of(spec.get("page"))
+    ):
+        return ""
+    failure = "The desktop colours could not be read. Say so in your answer and draw Clean."
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    path = state / "omarchy/current/theme/colors.toml"
+    limit = 64 * 1024
+    try:
+        # Check the opened file and refuse a symlink at the final component.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                return failure
+            with os.fdopen(fd, "rb", closefd=False) as file:
+                data = file.read(limit + 1)
+        finally:
+            os.close(fd)
+        if len(data) > limit:
+            return failure
+        theme = tomllib.loads(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return failure
+
+    names = {
+        "background": "background", "foreground": "text", "accent": "accent",
+        "selection": "selection", "muted": "muted", "splash_accent": "splash_accent",
+        "splash_foreground": "splash_text", "dark_background": "dark_background",
+        "darker_background": "darker_background", "lighter_background": "lighter_background",
+        "dark_foreground": "dark_text", "light_foreground": "light_text",
+        "bright_foreground": "bright_text", "red": "red", "yellow": "yellow",
+        "orange": "orange", "green": "green", "cyan": "cyan", "blue": "blue",
+        "magenta": "magenta", "brown": "brown", "bright_red": "bright_red",
+        "bright_yellow": "bright_yellow", "bright_green": "bright_green",
+        "bright_cyan": "bright_cyan", "bright_blue": "bright_blue",
+        "bright_magenta": "bright_magenta", "icon_mark": "icon_mark",
+        "active_border_color": "active_border", "active_tab_background": "active_tab_background",
+        "hyprland_active_border": "hyprland_active_border",
+        "hyprland_inactive_border": "hyprland_inactive_border",
+    }
+    colours = {}
+    for key, name in names.items():
+        value = theme.get(key)
+        if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            colours[name] = value
+    if "background" not in colours or "text" not in colours:
+        return failure
+    return "Desktop colours from Agent Voice:\n" + "\n".join(
+        f"- {name}: {value}" for name, value in colours.items())
 
 
 def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
@@ -68,8 +151,14 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
            "If the job is to make pictures, your own picture maker is part of it. Start no other "
            "agent for anything else, and never run the agentvoice command."]
     if cwd:
-        out.append(f"Your working folder is {cwd}. Keep scratch files there.")
-    if "edit" in tools:
+        out.append(f"Your working folder is {cwd}. Keep scratch files there; it is emptied "
+                   "after each answer.")
+    picked = (spec.get("settings") or {}).get("rules", {}).get("paths.write")
+    if "edit" in tools and picked:
+        folder = home + picked[1:] if picked.startswith("~/") else picked
+        out.append("Outside that folder, change files only inside "
+                   + json.dumps(folder, ensure_ascii=False) + ".")
+    elif "edit" in tools:
         shown, hidden = [], 0
         for change in spec.get("changes") or ():
             if not isinstance(change, dict) or change.get("tool") != "edit":
@@ -88,6 +177,8 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
             out.append("Outside that folder, change no file without asking first.")
     else:
         out.append("Change no files outside that folder.")
+    out.append("You run in a closed box: only the folders named here are there, and a file you may "
+               "not have looks as if it does not exist. Say so rather than look for a way round.")
     if spec.get("excludedPaths"):
         out.append(SECRETS)
         listed = _ignored(spec.get("ignoreFile"))
@@ -99,6 +190,9 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
     for name, folder in skills:
         out.append(f"Before you start, read {json.dumps(str(folder) + '/SKILL.md')} and follow "
                    f"it: it is your skill {name}.")
+    theme = desktop_theme(spec)
+    if theme:
+        out.append(theme)
     return "\n".join(out)
 
 

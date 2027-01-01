@@ -3548,7 +3548,7 @@ measured with the name as it then was, another two-syllable name.
 Measured 2026-12-20 on the `app-agents` branch (the file agent's and the
 visualizer's hand-off arms after the XFIX merge, `701c8b8`). Same thirty
 tasks, scorer and model (sonnet) as §65. Each example was built from
-`docs/app-agents/recipe.md`, passed `agentvoice app check`, was approved
+the recipe (`docs/app-agents/recipe.md` then, replaced since), passed `agentvoice app check`, was approved
 only in the bench's scratch store, and replaced R1's hand-made specialist
 in two arms: by itself, and on the Crew map behind main (main → agent,
 `ask`, no card, exactly as R1's link). One run per task per arm.
@@ -3686,3 +3686,21 @@ of them only in a file name or address:
 - Not covered: the other installed voices, and nobody has listened to it.
 
 `runtime.MISSPOKEN` holds the respelling.
+
+## The glide mark and ryan-high (2026-12-26)
+
+A reply was heard as nonsense again. espeak writes a small glide mark (ʲ)
+between two vowels ("Theo", "video", "audio", "real", "see all", "three
+agents"), and ryan-high garbles what follows it. Rendered at 115% and
+transcribed; "garbled" is under 0.8 match:
+
+| ryan-high | Garbled |
+|---|---|
+| Sentences with the mark, as espeak gives it | 12 of 27 |
+| The same sentences, mark removed | 0 of 25 |
+
+ryan-medium (0 of 15), amy-medium (0 of 15) and lessac-high (0 of 12) were fine
+as they are. On 25 real sentences with the mark, the average match rose from
+0.90 to 0.96. `runtime.MISSPOKEN` now drops the mark for ryan-high only. One
+sentence ("He asks three agents...") came out slightly worse in one take.
+Measured by transcribing; **not judged by ear**.

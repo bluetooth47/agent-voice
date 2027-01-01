@@ -1,0 +1,3417 @@
+{
+  "about": "Whole answers to `app list --json --page` when something is wrong or not done yet: index-building is a file index on its first build, no-looking-round an agent with read and no index on Claude Code, focused-rules-held one on Antigravity whose every rule its closed box holds. held.disclosure stands in for the adapter's words, which change there. ask-anyway-off, -on and -stale are its switch \"Let my agents ask it anyway\", which only the page writes, once such a switch opens anything (open); every other row is as today, shut.",
+  "cases": {
+    "listing-failed": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": false,
+      "why": "the application agents folder cannot be read (Permission denied)",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "agents": [],
+      "refused": []
+    },
+    "shared-unreadable": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [],
+        "state": "unreadable",
+        "why": "neverTouch is not a list"
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "agents": [],
+      "refused": []
+    },
+    "refused": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "agents": [
+        {
+          "id": "web-agent",
+          "name": "Web agent",
+          "wakePhrase": "web agent",
+          "job": "Looks things up on the web and answers briefly, with its sources and how sure it is.",
+          "state": "refused",
+          "why": "the settings file: the key limit is given to two parts",
+          "changed": [],
+          "fingerprint": "",
+          "approvedFingerprint": "",
+          "asks": null,
+          "manifest": null,
+          "parts": {},
+          "detected": {},
+          "approved": null,
+          "granted": null,
+          "links": [],
+          "backend": {
+            "program": "",
+            "ok": false,
+            "focused": false,
+            "person": {},
+            "callers": {},
+            "why": "it is refused, so no program runs it"
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Looks things up on the web and answers briefly, with its sources and how sure it is.",
+          "say": "Web agent, what changed in the newest Hyprland release?",
+          "short": "Looks things up",
+          "mayAsk": [],
+          "settings": null,
+          "approvedRules": [],
+          "choices": {
+            "state": "none",
+            "why": "",
+            "rev": 0,
+            "values": {},
+            "misfit": []
+          },
+          "askAnyway": null,
+          "hold": {"state": "none", "digest": "", "level": "", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {},
+          "last": [],
+          "held": {
+            "state": "no",
+            "why": "it is refused",
+            "shared": "told",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": false,
+            "why": "the settings file: the key limit is given to two parts"
+          }
+        }
+      ],
+      "refused": []
+    },
+    "changed": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "agents": [
+        {
+          "id": "file-agent",
+          "name": "File agent",
+          "wakePhrase": "file agent",
+          "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+          "state": "changed",
+          "why": "changed since you approved it (settings)",
+          "changed": [
+            "settings"
+          ],
+          "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": true,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": "44444444444444444444444444444444"
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "granted": {
+            "level": "edits",
+            "listen": true,
+            "program": "claude",
+            "model": "haiku",
+            "effort": ""
+          },
+          "links": [
+            {
+              "from": "main",
+              "allow": [
+                "ask",
+                "delegate"
+              ],
+              "askFirst": false
+            }
+          ],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": {
+            "sentence": "Claude Code also reads its own settings in ~/.claude.",
+            "digest": "99999999999999999999999999999999",
+            "accepted": true
+          },
+          "format": 2,
+          "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+          "say": "File agent, find the lab report that mentions a firewall.",
+          "short": "Finds files",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "file-agent",
+              "sections": [
+                {
+                  "title": "Where it may go",
+                  "parts": [
+                    {
+                      "part": "path-list",
+                      "key": "neverTouch",
+                      "label": "Never touch",
+                      "help": "It can't open these, and they stay out of its index.",
+                      "rule": "paths.never",
+                      "default": []
+                    },
+                    {
+                      "part": "path-list",
+                      "key": "lookIn",
+                      "label": "Look in",
+                      "help": "Everywhere else is out of bounds.",
+                      "rule": "paths.only",
+                      "default": [
+                        "~"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "How it searches",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "depth",
+                      "label": "How far it looks",
+                      "options": [
+                        {
+                          "id": "names",
+                          "label": "Names only"
+                        },
+                        {
+                          "id": "inside",
+                          "label": "Names, then inside files"
+                        }
+                      ],
+                      "rule": "files.contents",
+                      "default": "inside"
+                    },
+                    {
+                      "part": "slider",
+                      "key": "answers",
+                      "label": "Most answers it gives",
+                      "min": 1,
+                      "max": 10,
+                      "default": 3
+                    },
+                    {
+                      "part": "slider",
+                      "key": "limit",
+                      "label": "Files it may open per search",
+                      "help": "At the limit it stops and asks you to narrow it down.",
+                      "min": 1,
+                      "max": 20,
+                      "default": 5,
+                      "rule": "files.limit"
+                    }
+                  ]
+                },
+                {
+                  "title": "Its index",
+                  "parts": [
+                    {
+                      "part": "status",
+                      "key": "index",
+                      "label": "Up to date",
+                      "action": "Rebuild",
+                      "does": "index.rebuild"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "folderMap",
+                      "label": "Keep your folder map current",
+                      "help": "Updates INDEX.md in Documents when folders change.",
+                      "default": true,
+                      "does": "changes.allow"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "neverTouch",
+                "rule": "paths.never",
+                "label": "Never touch",
+                "held": "no",
+                "why": "its settings page changed since they were saved"
+              },
+              {
+                "key": "lookIn",
+                "rule": "paths.only",
+                "label": "Look in",
+                "held": "no",
+                "why": "its settings page changed since they were saved"
+              },
+              {
+                "key": "depth",
+                "rule": "files.contents",
+                "label": "How far it looks",
+                "held": "no",
+                "why": "its settings page changed since they were saved"
+              },
+              {
+                "key": "limit",
+                "rule": "files.limit",
+                "label": "Files it may open per search",
+                "held": "no",
+                "why": "its settings page changed since they were saved"
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
+          "choices": {
+            "state": "old",
+            "why": "its settings page changed since they were saved",
+            "rev": 7,
+            "values": {},
+            "misfit": []
+          },
+          "askAnyway": null,
+          "hold": {"state": "none", "digest": "", "level": "", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {
+            "index": {
+              "label": "",
+              "text": "48,210 files, last updated 2 minutes ago",
+              "busy": false,
+              "problem": ""
+            }
+          },
+          "sources": {},
+          "last": [
+            {
+              "at": 1798380000,
+              "title": "The wiring photo is in Projects/spider-bot/docs.",
+              "facts": [
+                "looked at names only",
+                "opened 0 files"
+              ],
+              "for": "main",
+              "how": "done"
+            }
+          ],
+          "held": {
+            "state": "no",
+            "why": "its settings page changed since they were saved",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": false,
+            "why": "its settings page changed since they were saved"
+          }
+        }
+      ],
+      "refused": []
+    },
+    "misfit": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "agents": [
+        {
+          "id": "file-agent",
+          "name": "File agent",
+          "wakePhrase": "file agent",
+          "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": true,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": "44444444444444444444444444444444"
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "granted": {
+            "level": "edits",
+            "listen": true,
+            "program": "claude",
+            "model": "haiku",
+            "effort": ""
+          },
+          "links": [
+            {
+              "from": "main",
+              "allow": [
+                "ask",
+                "delegate"
+              ],
+              "askFirst": false
+            }
+          ],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": {
+            "sentence": "Claude Code also reads its own settings in ~/.claude.",
+            "digest": "99999999999999999999999999999999",
+            "accepted": true
+          },
+          "format": 2,
+          "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+          "say": "File agent, find the lab report that mentions a firewall.",
+          "short": "Finds files",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "file-agent",
+              "sections": [
+                {
+                  "title": "Where it may go",
+                  "parts": [
+                    {
+                      "part": "path-list",
+                      "key": "neverTouch",
+                      "label": "Never touch",
+                      "help": "It can't open these, and they stay out of its index.",
+                      "rule": "paths.never",
+                      "default": []
+                    },
+                    {
+                      "part": "path-list",
+                      "key": "lookIn",
+                      "label": "Look in",
+                      "help": "Everywhere else is out of bounds.",
+                      "rule": "paths.only",
+                      "default": [
+                        "~"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "How it searches",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "depth",
+                      "label": "How far it looks",
+                      "options": [
+                        {
+                          "id": "names",
+                          "label": "Names only"
+                        },
+                        {
+                          "id": "inside",
+                          "label": "Names, then inside files"
+                        }
+                      ],
+                      "rule": "files.contents",
+                      "default": "inside"
+                    },
+                    {
+                      "part": "slider",
+                      "key": "answers",
+                      "label": "Most answers it gives",
+                      "min": 1,
+                      "max": 10,
+                      "default": 3
+                    },
+                    {
+                      "part": "slider",
+                      "key": "limit",
+                      "label": "Files it may open per search",
+                      "help": "At the limit it stops and asks you to narrow it down.",
+                      "min": 1,
+                      "max": 20,
+                      "default": 5,
+                      "rule": "files.limit"
+                    }
+                  ]
+                },
+                {
+                  "title": "Its index",
+                  "parts": [
+                    {
+                      "part": "status",
+                      "key": "index",
+                      "label": "Up to date",
+                      "action": "Rebuild",
+                      "does": "index.rebuild"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "folderMap",
+                      "label": "Keep your folder map current",
+                      "help": "Updates INDEX.md in Documents when folders change.",
+                      "default": true,
+                      "does": "changes.allow"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "neverTouch",
+                "rule": "paths.never",
+                "label": "Never touch",
+                "held": "no",
+                "why": "a saved choice no longer fits"
+              },
+              {
+                "key": "lookIn",
+                "rule": "paths.only",
+                "label": "Look in",
+                "held": "no",
+                "why": "a saved choice no longer fits"
+              },
+              {
+                "key": "depth",
+                "rule": "files.contents",
+                "label": "How far it looks",
+                "held": "no",
+                "why": "a saved choice no longer fits"
+              },
+              {
+                "key": "limit",
+                "rule": "files.limit",
+                "label": "Files it may open per search",
+                "held": "no",
+                "why": "a saved choice no longer fits"
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
+          "choices": {
+            "state": "misfit",
+            "why": "a saved choice no longer fits",
+            "rev": 7,
+            "values": {
+              "neverTouch": [
+                "~/Documents/taxes"
+              ],
+              "lookIn": [
+                "~/Documents",
+                "~/Projects"
+              ],
+              "depth": "inside",
+              "answers": 5,
+              "limit": 30,
+              "folderMap": true
+            },
+            "misfit": [
+              {
+                "key": "limit",
+                "why": "30 is more than 20"
+              }
+            ]
+          },
+          "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {
+            "index": {
+              "label": "",
+              "text": "48,210 files, last updated 2 minutes ago",
+              "busy": false,
+              "problem": ""
+            }
+          },
+          "sources": {},
+          "last": [
+            {
+              "at": 1798380000,
+              "title": "The wiring photo is in Projects/spider-bot/docs.",
+              "facts": [
+                "looked at names only",
+                "opened 0 files"
+              ],
+              "for": "main",
+              "how": "done"
+            }
+          ],
+          "held": {
+            "state": "no",
+            "why": "a saved choice no longer fits",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": false,
+            "why": "a saved choice no longer fits"
+          }
+        }
+      ],
+      "refused": []
+    },
+    "missing": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "agents": [
+        {
+          "id": "file-agent",
+          "name": "File agent",
+          "wakePhrase": "file agent",
+          "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": true,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": "44444444444444444444444444444444"
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "granted": {
+            "level": "edits",
+            "listen": true,
+            "program": "claude",
+            "model": "haiku",
+            "effort": ""
+          },
+          "links": [
+            {
+              "from": "main",
+              "allow": [
+                "ask",
+                "delegate"
+              ],
+              "askFirst": false
+            }
+          ],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": {
+            "sentence": "Claude Code also reads its own settings in ~/.claude.",
+            "digest": "99999999999999999999999999999999",
+            "accepted": true
+          },
+          "format": 2,
+          "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+          "say": "File agent, find the lab report that mentions a firewall.",
+          "short": "Finds files",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "file-agent",
+              "sections": [
+                {
+                  "title": "Where it may go",
+                  "parts": [
+                    {
+                      "part": "path-list",
+                      "key": "neverTouch",
+                      "label": "Never touch",
+                      "help": "It can't open these, and they stay out of its index.",
+                      "rule": "paths.never",
+                      "default": []
+                    },
+                    {
+                      "part": "path-list",
+                      "key": "lookIn",
+                      "label": "Look in",
+                      "help": "Everywhere else is out of bounds.",
+                      "rule": "paths.only",
+                      "default": [
+                        "~"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "How it searches",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "depth",
+                      "label": "How far it looks",
+                      "options": [
+                        {
+                          "id": "names",
+                          "label": "Names only"
+                        },
+                        {
+                          "id": "inside",
+                          "label": "Names, then inside files"
+                        }
+                      ],
+                      "rule": "files.contents",
+                      "default": "inside"
+                    },
+                    {
+                      "part": "slider",
+                      "key": "answers",
+                      "label": "Most answers it gives",
+                      "min": 1,
+                      "max": 10,
+                      "default": 3
+                    },
+                    {
+                      "part": "slider",
+                      "key": "limit",
+                      "label": "Files it may open per search",
+                      "help": "At the limit it stops and asks you to narrow it down.",
+                      "min": 1,
+                      "max": 20,
+                      "default": 5,
+                      "rule": "files.limit"
+                    }
+                  ]
+                },
+                {
+                  "title": "Its index",
+                  "parts": [
+                    {
+                      "part": "status",
+                      "key": "index",
+                      "label": "Up to date",
+                      "action": "Rebuild",
+                      "does": "index.rebuild"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "folderMap",
+                      "label": "Keep your folder map current",
+                      "help": "Updates INDEX.md in Documents when folders change.",
+                      "default": true,
+                      "does": "changes.allow"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "neverTouch",
+                "rule": "paths.never",
+                "label": "Never touch",
+                "held": "no",
+                "why": "its saved choices are missing"
+              },
+              {
+                "key": "lookIn",
+                "rule": "paths.only",
+                "label": "Look in",
+                "held": "no",
+                "why": "its saved choices are missing"
+              },
+              {
+                "key": "depth",
+                "rule": "files.contents",
+                "label": "How far it looks",
+                "held": "no",
+                "why": "its saved choices are missing"
+              },
+              {
+                "key": "limit",
+                "rule": "files.limit",
+                "label": "Files it may open per search",
+                "held": "no",
+                "why": "its saved choices are missing"
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
+          "choices": {
+            "state": "missing",
+            "why": "its saved choices are missing",
+            "rev": 0,
+            "values": {},
+            "misfit": []
+          },
+          "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {
+            "index": {
+              "label": "",
+              "text": "48,210 files, last updated 2 minutes ago",
+              "busy": false,
+              "problem": ""
+            }
+          },
+          "sources": {},
+          "last": [
+            {
+              "at": 1798380000,
+              "title": "The wiring photo is in Projects/spider-bot/docs.",
+              "facts": [
+                "looked at names only",
+                "opened 0 files"
+              ],
+              "for": "main",
+              "how": "done"
+            }
+          ],
+          "held": {
+            "state": "no",
+            "why": "its saved choices are missing",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": false,
+            "why": "its saved choices are missing"
+          }
+        }
+      ],
+      "refused": []
+    },
+    "index-building": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "refused": [],
+      "agents": [
+        {
+          "id": "file-agent",
+          "name": "File agent",
+          "wakePhrase": "file agent",
+          "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": true,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": "44444444444444444444444444444444"
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "granted": {
+            "level": "edits",
+            "listen": true,
+            "program": "claude",
+            "model": "haiku",
+            "effort": ""
+          },
+          "links": [
+            {
+              "from": "main",
+              "allow": [
+                "ask",
+                "delegate"
+              ],
+              "askFirst": false
+            }
+          ],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": {
+            "sentence": "Claude Code also reads its own settings in ~/.claude.",
+            "digest": "99999999999999999999999999999999",
+            "accepted": true
+          },
+          "format": 2,
+          "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+          "say": "File agent, find the lab report that mentions a firewall.",
+          "short": "Finds files",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "file-agent",
+              "sections": [
+                {
+                  "title": "Where it may go",
+                  "parts": [
+                    {
+                      "part": "path-list",
+                      "key": "neverTouch",
+                      "label": "Never touch",
+                      "help": "It can't open these, and they stay out of its index.",
+                      "rule": "paths.never",
+                      "default": []
+                    },
+                    {
+                      "part": "path-list",
+                      "key": "lookIn",
+                      "label": "Look in",
+                      "help": "Everywhere else is out of bounds.",
+                      "rule": "paths.only",
+                      "default": [
+                        "~"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "How it searches",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "depth",
+                      "label": "How far it looks",
+                      "options": [
+                        {
+                          "id": "names",
+                          "label": "Names only"
+                        },
+                        {
+                          "id": "inside",
+                          "label": "Names, then inside files"
+                        }
+                      ],
+                      "rule": "files.contents",
+                      "default": "inside"
+                    },
+                    {
+                      "part": "slider",
+                      "key": "answers",
+                      "label": "Most answers it gives",
+                      "min": 1,
+                      "max": 10,
+                      "default": 3
+                    },
+                    {
+                      "part": "slider",
+                      "key": "limit",
+                      "label": "Files it may open per search",
+                      "help": "At the limit it stops and asks you to narrow it down.",
+                      "min": 1,
+                      "max": 20,
+                      "default": 5,
+                      "rule": "files.limit"
+                    }
+                  ]
+                },
+                {
+                  "title": "Its index",
+                  "parts": [
+                    {
+                      "part": "status",
+                      "key": "index",
+                      "label": "Up to date",
+                      "action": "Rebuild",
+                      "does": "index.rebuild"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "folderMap",
+                      "label": "Keep your folder map current",
+                      "help": "Updates INDEX.md in Documents when folders change.",
+                      "default": true,
+                      "does": "changes.allow"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "neverTouch",
+                "rule": "paths.never",
+                "label": "Never touch",
+                "held": "enforced",
+                "why": ""
+              },
+              {
+                "key": "lookIn",
+                "rule": "paths.only",
+                "label": "Look in",
+                "held": "enforced",
+                "why": ""
+              },
+              {
+                "key": "depth",
+                "rule": "files.contents",
+                "label": "How far it looks",
+                "held": "enforced",
+                "why": ""
+              },
+              {
+                "key": "limit",
+                "rule": "files.limit",
+                "label": "Files it may open per search",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 7,
+            "values": {
+              "neverTouch": [
+                "~/Documents/taxes"
+              ],
+              "lookIn": [
+                "~/Documents",
+                "~/Projects"
+              ],
+              "depth": "inside",
+              "answers": 5,
+              "limit": 5,
+              "folderMap": true
+            },
+            "misfit": []
+          },
+          "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {
+            "index": {
+              "label": "Still building",
+              "text": "12,000 of about 49,000 files so far. It can miss files until this is done.",
+              "busy": true,
+              "problem": ""
+            }
+          },
+          "sources": {},
+          "last": [
+            {
+              "at": 1798380000,
+              "title": "The wiring photo is in Projects/spider-bot/docs.",
+              "facts": [
+                "looked at names only",
+                "opened 0 files"
+              ],
+              "for": "main",
+              "how": "done"
+            }
+          ],
+          "held": {
+            "state": "enforced",
+            "why": "",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "no-looking-round": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
+          "items": null,
+          "limits": [
+            "Here it opens files you point it at. It doesn't look round folders."
+          ],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "enforced",
+            "why": "",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "focused-rules-held": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, but Antigravity decides what asks: commands do, its files do not",
+              "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+              "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+              "excludedPaths": "focused: not in its closed box, all but its own Google sign-in, which it can read"
+            },
+            "callers": {
+              "level": "refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded turns files were read and written in its closed box unasked, and only commands asked",
+              "tools": "refused: its tools are checked by a guard Antigravity loads itself; in a recorded turn without it, a command ran in the closed box",
+              "fullGuard": "refused: Antigravity runs a tool when its guard is missing, slow or broken (recorded), so no guard is sure to see every call",
+              "excludedPaths": "refused: private files are not in its closed box, but the Google sign-in it runs on is, and it can read that",
+              "callerLimit": "refused: the caller word has no way into Antigravity's own decisions about what asks, so lower-wins cannot apply",
+              "declaredChanges": "refused: what it writes is held to its folders, but what it sends out through Google for another agent is not",
+              "noCrewOut": "refused: no crew server reaches its closed box, but what it reads for one agent stays in its chats, for the next to ask about"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": false,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": "",
+            "open": false
+          },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "ask-anyway-off": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, but Antigravity decides what asks: commands do, its files do not",
+              "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+              "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+              "excludedPaths": "focused: not in its closed box, all but its own Google sign-in, which it can read"
+            },
+            "callers": {
+              "level": "refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded turns files were read and written in its closed box unasked, and only commands asked",
+              "tools": "refused: its tools are checked by a guard Antigravity loads itself; in a recorded turn without it, a command ran in the closed box",
+              "fullGuard": "refused: Antigravity runs a tool when its guard is missing, slow or broken (recorded), so no guard is sure to see every call",
+              "excludedPaths": "refused: private files are not in its closed box, but the Google sign-in it runs on is, and it can read that",
+              "callerLimit": "refused: the caller word has no way into Antigravity's own decisions about what asks, so lower-wins cannot apply",
+              "declaredChanges": "refused: what it writes is held to its folders, but what it sends out through Google for another agent is not",
+              "noCrewOut": "refused: no crew server reaches its closed box, but what it reads for one agent stays in its chats, for the next to ask about"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": false,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": "",
+            "open": true
+          },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "ask-anyway-on": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, but Antigravity decides what asks: commands do, its files do not",
+              "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+              "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+              "excludedPaths": "focused: not in its closed box, all but its own Google sign-in, which it can read"
+            },
+            "callers": {
+              "level": "refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded turns files were read and written in its closed box unasked, and only commands asked",
+              "tools": "refused: its tools are checked by a guard Antigravity loads itself; in a recorded turn without it, a command ran in the closed box",
+              "fullGuard": "refused: Antigravity runs a tool when its guard is missing, slow or broken (recorded), so no guard is sure to see every call",
+              "excludedPaths": "refused: private files are not in its closed box, but the Google sign-in it runs on is, and it can read that",
+              "callerLimit": "refused: the caller word has no way into Antigravity's own decisions about what asks, so lower-wins cannot apply",
+              "declaredChanges": "refused: what it writes is held to its folders, but what it sends out through Google for another agent is not",
+              "noCrewOut": "refused: no crew server reaches its closed box, but what it reads for one agent stays in its chats, for the next to ask about"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": true,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": "",
+            "open": true
+          },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "ask-anyway-stale": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, but Antigravity decides what asks: commands do, its files do not",
+              "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+              "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+              "excludedPaths": "focused: not in its closed box, all but its own Google sign-in, which it can read"
+            },
+            "callers": {
+              "level": "refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded turns files were read and written in its closed box unasked, and only commands asked",
+              "tools": "refused: its tools are checked by a guard Antigravity loads itself; in a recorded turn without it, a command ran in the closed box",
+              "fullGuard": "refused: Antigravity runs a tool when its guard is missing, slow or broken (recorded), so no guard is sure to see every call",
+              "excludedPaths": "refused: private files are not in its closed box, but the Google sign-in it runs on is, and it can read that",
+              "callerLimit": "refused: the caller word has no way into Antigravity's own decisions about what asks, so lower-wins cannot apply",
+              "declaredChanges": "refused: what it writes is held to its folders, but what it sends out through Google for another agent is not",
+              "noCrewOut": "refused: no crew server reaches its closed box, but what it reads for one agent stays in its chats, for the next to ask about"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": false,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": "Something changed since you allowed this, so it is off again.",
+            "open": true
+          },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    }
+  }
+}

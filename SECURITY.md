@@ -162,9 +162,10 @@ even if nothing malicious is ever hosted.
   turn and judges every chat against the agent's `chatSearch` scope before
   anything is matched, counted or quoted -- again before the answer goes
   back. The chat files under `~/.local/share/agentvoice/chats/` hold every
-  agent's chats. Below Trusted a Claude agent's direct read of them (Read,
-  a Grep that would read one) is asked about, as another agent's folder is;
-  a Claude agent at Trusted, and a Codex agent at any level (Codex has no
+  agent's chats. Below Trusted a Claude agent's direct read of them (Read)
+  is asked about, as another agent's folder is; an application agent another
+  agent asked is refused them. A Claude voice agent at Trusted, and a Codex
+  agent at any level (Codex has no
   hook, and its read-only sandbox reads files), can read them with their
   own tools or a shell. What an agent then repeats in a chat that is shared
   is seen by whoever shares that chat. A way past the scope *through the
@@ -198,38 +199,172 @@ even if nothing malicious is ever hosted.
   nothing of it is on screen until the unlock; the notification shown has
   fixed words and the agents' names, never anything the model wrote, because
   `notify-send` takes it in argv.
-- **The protected-file list is names and locations.** A content search and a
-  direct read now get the same answer for the same bytes, which is what the
-  list is for. It will not recognise a `prod-dump.sql` full of passwords, and
+- **What Agent Voice's own pages did not confirm waits.** An approval, a
+  raised level, a loosened rule, a new Crew map link or a switched-on tool that
+  was written some other way does not count. It is listed on the Application
+  Agents page until you confirm it or put it back. Taking something away counts
+  at once. A new approval is made
+  only by its Approve button; the list can confirm a saved one that matches the
+  files, and not one that is of other files. A record that can't be read or isn't
+  private to your account confirms nothing, and the page asks you to confirm the
+  list again. Until you do, agents on Claude Code are refused files and commands,
+  since what was on "never touch" can't be told; so it is for a deleted record,
+  unless the audit log that shows there was one is gone too. If the record can't be written when you take something back, it is
+  set aside, and you are told if even that failed (`daemon/hold.py`). This
+  catches accidents, careless changes and agents that have no shell. It does not
+  stop a determined Trusted agent, which runs as you: it can forge Agent
+  Voice's own record of what you confirmed (or put an old copy back), or click
+  the confirm button itself. A place on a "never touch" or "look only in" list,
+  or the "save in" folder, that is later replaced by a link is followed where the link leads, and the
+  change is not held for you to confirm.
+- **Never touch.** Places you list on Communal, or on an application agent's
+  page, are refused to agents on Claude Code whatever their level, judged by
+  where a path really leads. It holds from the next action; what an agent has
+  read already it keeps. Agents on other programs, other tool servers and voice
+  agents' shell commands are told the list; where Agent Voice's hook sees the
+  command (Claude Code), one that names a listed place is refused, and one that
+  hides what it opens is not. A file or folder whose name
+  holds a byte that is not text, or the "unknown character" sign, is refused to
+  file tools on Claude Code and left out of search results, because it could be
+  taken for another file. A disk mounted inside a listed folder and at a second
+  place can be read at the second place. For an application agent the hook hands Claude Code the real path it judged; the
+  file itself is not held, so something swapped on that path in that instant is
+  opened instead. For a voice agent a link on the way could still be turned
+  between the check and the opening. An
+  application agent of the second format with a shell or a command-line tool does
+  not start while the Communal list has an entry.
+- **This does not stop a determined agent at Trust everything.** It has a
+  shell, which can read any file directly, and as far as this computer can tell
+  it is you. It can reach Agent Voice's private folders and anything on those
+  lists on purpose. The cards and checks there stop accidents, not intent. The
+  same goes for any other agent whose commands you allow. A shell search that
+  starts above Agent Voice's private files brings a card; one that names its
+  folder through a variable or a pattern, runs from a script, or uses another
+  program (`cp -r`, `tar`, `du`) does not.
+- **The protected-file list is names and locations.** The hook now refuses Claude agents a content search tool (below), so the list
+  judges a direct read. It will not recognise a `prod-dump.sql` full of passwords, and
   no amount of pattern matching would.
 
 ## Application agents
 
 An application agent is an agent with one job, made from a manifest the
 person writes and approves on the Application Agents tab
-(`docs/app-agents/recipe.md`). What follows is what its guard does and
+(`docs/app-agents/running.md`). What follows is what its guard does and
 does not stop. The code is `daemon/permission_hook.py` (the app gate),
-`daemon/appagents.py`, `daemon/exclusions.py`, `daemon/runtime.py`
-(`app_launch_check`) and `daemon/adapters/claude_code.py`.
+`daemon/appagents.py`, `daemon/apprules.py`, `daemon/exclusions.py`,
+`daemon/appsettings.py`, `daemon/appindex.py`, `daemon/runtime.py`
+(`app_launch_check`), `daemon/adapters/claude_code.py` and, for Antigravity,
+`daemon/agy_sandbox.py` and `daemon/agy_guard.py`.
 
-**Which programs.** An application agent runs only on a program whose
-support table enforces every rule its manifest needs, read at every launch
-(`APP_SUPPORT` in each adapter). Today that is Claude Code alone, for the
-person and for other agents asking. Codex, Gemini and Copilot enforce none
-of the rules and the endpoint adapter has no table, so an application agent
-is refused on all of them and nothing below applies to them.
+**Which programs.** An application agent runs on a program whose support
+table enforces every rule its manifest needs, read at every launch
+(`APP_SUPPORT` in each adapter). Today Claude Code alone enforces all of them. It can also
+run *focused* on Antigravity (below), which enforces only the rules about places
+(`paths.never`, `paths.only`, `paths.write`) and its declared edits; a manifest
+with any other enforced rule does not start there.
+Codex, Gemini and Copilot enforce none of the rules and the endpoint adapter
+has no table, so an application agent is refused on all of them.
 
-**Focused, not enforced (Antigravity).** For the person only, an application
-agent may also run on Antigravity, where nothing makes it keep to its job:
-it is told its tools, files and private paths, and that is all. It can read
-any file you can without asking (a recorded turn read a decoy `.env`), and
-may write one without asking. What still holds is what Agent Voice does
-itself: the approval, read again before every turn; no other agent can use
-it; always Ask, so what agy asks about is a card; the lock and the stop. The
-list on its card is agy's own report, kept in a file any agent with a shell
-could change: a help, not evidence. Because it has no hook, it could type to
-another application agent as you, so typing to any other is off while one is
-approved to run there.
+**No Glob or Grep.** The hook refuses both to every agent on Claude Code,
+voice or application, by name (`permission_hook.SEARCH_REFUSED`), and an
+application agent is not offered them either: what a search would return cannot
+be checked before it runs.
+
+**What you choose for it.** An application agent's settings are kept under
+`DATA/app-agents`, sealed with the key approvals are made with. Choices that
+are missing, changed by hand or no longer fit stop the agent, and so does a rule
+with no value; only a setting that is no rule may fall back to its default. They
+are written from the settings page, where the daemon checks the caller as it
+checks an approval, or from a card you said yes to; loosening a rule asks twice.
+Application agents are refused those files, the file index and the prompts
+agents are started with; a voice agent on Claude Code is asked about
+the choices and the prompts every time, is refused a read of the index or a
+command seen to name it, and is asked before writing into it. Voice agents on
+other programs have no such guard. For a shell command this is a
+reading of its words, so a command that hides what it opens gets past it. The
+seal does not catch an old sealed file put back by something that can write
+there.
+
+**Searching your files.** An agent with the `index` tool searches an index of
+your home folder that the daemon builds and keeps (`DATA/app-index`, a copy of
+file names and the words of text files and documents). A helper in a
+bubblewrap box with no network, in a systemd unit of its own, reads the files;
+documents are converted in a second box that sees only the system's own
+programs and Python. Listing one folder (`folder_list`) is done by the daemon
+itself, under the same rules. Without
+bubblewrap or a user systemd, file search does not work at all. Hidden files,
+other disks, files with a second name, and `node_modules`, `venv`, `build`,
+`dist` and the like are not read. Each answer is judged again against the rules
+of the agent asking, and of whoever it is asked for, when it is given. Each
+result is opened before it is answered, so a deleted file is left out (one deleted
+in the instant after can still be named); its words
+stay on disk until a later walk clears them (one starts about every ten
+minutes).
+
+**Asking each other.** An application agent may ask another only if you
+approved it with that agent named, and for another agent only if that agent may
+ask both. The question is checked when it is made, before it starts, while it
+runs and before the answer goes back, and it ends with the turn that asked.
+
+**Changing it by talking.** When you ask an agent to change its settings, it
+can only propose values. The card shows what you were heard or typed to say, and
+its Now and Then rows are built from the proposed values and your saved
+settings; only your yes on it writes them. The heard words are the speech
+recogniser's, and can be wrong; what counts is the Now and Then.
+
+**Watching.** A watch only looks: it reads records and `/proc`, stats files
+and, with its own permission, takes a picture of a window, which `tesseract`
+reads on this computer and which is never written to disk or sent. It takes no
+lock on another program's files. Desktop messages use fixed words. A
+phone message says only that something happened, unless you chose the detailed
+one, which names the watch and what happened. An agent that watches is judged by the file rules for a file, and for a coding chat by every folder the
+chat's records say it was in; when those can't all be read, the chat isn't there for it. A chat from a private folder might rarely
+still be named: when a place was never seen, or nothing says it any more. The agent doesn't show a chat's messages,
+but a chat's name, or a terminal's window title, can repeat words from one. The title of a window that matches what was asked
+for goes to the agent, and can name a private file: no rule about places holds for it. Known limits:
+
+- A shut folder a chat was in only between two looks, and that no record names, isn't known.
+- A drive that is away and leaves a plain empty folder looks like an empty folder: a record on it isn't missed.
+- A name that Codex made up itself counts as one the chat was given.
+
+**Held to its folders only (Antigravity).** An application agent may also run
+on Antigravity, in a closed box or not at all (`daemon/agy_sandbox.py`:
+bubblewrap in a unit of its own). In the box are its own chats, a scratch
+folder in memory, the folders its manifest and your choices let it use, and
+agy's Google sign-in, read-only. Visualizer's "Look in" list starts empty, which
+means its save folder alone; adding a folder asks you a second time, and what it
+reads there goes to Google. Private files and the places on your lists are
+masked there by name. What it writes stays in the box until the answer is
+finished; then each file is judged again and copied out, no link followed. A
+stopped answer saves nothing. Stop, a lock, the watchdog, a restart and a crash
+of the daemon end the box with everything in it. An agy other than the tested
+version, or a computer where the box can't be made, starts nothing.
+
+**What the box does not stop.** The agent can read the Google sign-in agy runs
+on. It is connected to one Google address, and the relay in between can't see
+what is asked of it, so what the agent can read it can send out through Google,
+to somebody else's account too. Antigravity decides what asks you: commands do,
+files in its folders don't. Its list of tools is checked by a hook that
+Antigravity loads itself; the box refuses to start when that check does not
+work, but agy says nothing if it does not load it, and then a command can run,
+in the box. A private file somebody else makes in one of its folders while it is
+answering can be seen until the answer ends, unless your lists name it. The page
+shows all but the last of this before you approve.
+
+Other agents can't ask it unless you turn that on for this one agent. Each that
+asks then has a chat of its own, deleted when the permission ends, and is shown only the
+files made for it. Your own chat sees those files too, never the chats. One
+answers at a time, you first, so two chats cannot signal to each other through
+the machine. Two limits are left. If something has turned the agent in two
+chats, it can pass what it knows from one to the other through Google. And two
+different agents that are answering at the same moment, both turned, can signal
+to each other through the machine (by file locks, for one). What Google
+keeps on its own servers can't be seen from here. The list on its card is agy's
+own report: a help, not evidence. From inside the box it can't type to another
+agent as you: the typed folder, the daemon's sockets and the desktop's are not
+there, and no folder that holds them can be picked for it. So you can type to
+your other application agents while one is approved to run there. Where the box
+isn't known to work on this computer, that typing stays off.
 
 Nothing in the rest of this section applies to a focused agent. Every rule below is a Claude Code rule, enforced by its
 `PreToolUse` hook, which an application agent gets on every tool at every
@@ -244,11 +379,7 @@ level, Trusted included.
   was launched under; anything else denies. There is no approve verb. The
   manifests folder and the approvals (a setting in `shell.json`) are under
   the orders guard, which asks at every level. So is the key the
-  fingerprint is made with, for a read of it and for a content search
-  (Grep) that would read it, Trusted included: one from its folder or
-  above, judged by ripgrep's listing of that folder with the search's own
-  glob (split and anchored as Claude Code runs it) and type, and asked
-  whenever that listing cannot be had. A
+  fingerprint is made with, for a read of it, Trusted included. A
   shell command is read apart instead (see "What it does not stop"), so
   at Trusted one that hides what it names reads the key with no card. And so is the
   audit log (`audit.log`, the `audit.log.1` it is rotated to, and its
@@ -275,12 +406,16 @@ level, Trusted included.
   `echo ... > AGENTS.md` is not asked. A declared shell command
   cannot be judged, so every one is a card naming both agents; if the
   person allows it, it runs with the agent's own rights, whatever it does.
-- **Excluded paths are refused, not asked.** A read, search or listing that
-  would touch one is refused whole, judged as written and after links; a
-  search too large to check is refused. With excluded paths a manifest may
-  use only the read, edit and web tools, so no shell can go round them.
+- **Excluded paths are refused, not asked.** A read or listing that
+  would touch one is refused whole, judged as written and after links. With excluded paths a manifest may
+  use only the read, edit and web tools (and, in format 2, `index` and `watch`),
+  so no shell can go round them. A question one application agent asks another
+  is held to both agents' excluded paths, and one with a tool or a program that
+  can't judge them is not asked. An agent asked on Antigravity can read its own
+  Google sign-in, which is in its closed box, whoever asked it.
 - **No chains.** A session another agent started offers no collaboration or
-  chat tools, and the daemon refuses a call from it anyway. Its file tools
+  chat tools, and the daemon refuses a call from it anyway. (Asking a named
+  application agent is the one exception, above, and there is no third hop.) Its file tools
   are refused the crew and typed folders, other agents' folders, the saved
   chats, the skills' copies, and each agent program's own record of
   conversations, which holds every agent's chats too (under every Claude
@@ -290,8 +425,7 @@ level, Trusted included.
   drafts and `/insights`' reports; Codex's `sessions/`, history,
   thread stores and log; Gemini's and Antigravity's under `.gemini/`;
   Copilot's), at
-  every level, by name, through a link or by a search from at or above
-  one. The person's own application agent is asked before reading those
+  every level, by name or through a link. The person's own application agent is asked before reading those
   records below Trusted, as for a credential. Its shell commands are
   refused unless the manifest declares `shell`; a declared one is a card
   every time (below).
@@ -393,14 +527,8 @@ cannot judge is refused once the gate's own denials have had their say,
 before anything that can allow or ask). That covers:
 
 - the file tools on it or in it, as written and after links;
-- a Glob or Grep from a folder at or above it, as written or through a
-  link, whose ripgrep listing (from where it resolves, with the search's
-  own glob and type; an absolute Glob pattern split at its fixed folder,
-  the rest its glob) holds a file in it, and every search whose listing
-  cannot be had;
-- every call whose places or search cannot be judged (`~name/..`,
-  ripgrep escapes beside braces, an over-long path), whether or not it
-  spells `.trash`;
+- every call whose places cannot be judged (`~name/..`, an over-long
+  path), whether or not it spells `.trash`;
 - a shell command naming it: any spelling of its folder (`//` and `/./`
   tidied), `trash-list`, and any word with a `.trash` segment whose folder
   -- `~`, `$HOME` and the XDG variables expanded, joined to the folder
@@ -412,12 +540,8 @@ before anything that can allow or ask). That covers:
   is refused.
 
 For this, a Trusted voice agent on Claude Code now hooks its reads and
-searches and every shell tool (`Monitor` too) as well: one hook process
-per read, about 0.1 s each here; every other read there is allowed
-unjudged, as before. A search from the home folder with no glob or type is
-refused whenever the trash holds a file, and the refusal says to search a
-narrower folder; none of the Grep and Glob calls in this machine's Claude
-Code transcripts started at home or above the trash. **The gaps:** a shell
+every shell tool (`Monitor` too) as well: one hook process per read, about
+0.1 s each here; every other read there is allowed unjudged, as before. **The gaps:** a shell
 command is text matching, so one that does not spell the trash at all
 (`ls -R ~/.local/share/agentvoice`, `find ~`) gets past, at Trusted with
 no card; a hard link to a file in it from outside is not seen; a handed
@@ -564,7 +688,9 @@ shared short root.
   Click to talk is also taken only from the popup the live shell runs, the
   way a card's allow is. A typed line to an application agent is refused
   while any agent here runs on a program with no permission hook (that
-  agent could type to it as the person).
+  agent could type to it as the person). An application agent on Antigravity
+  is no such agent once its closed box is known to work on this computer:
+  nothing in the box reaches the typed folder, the daemon or its sockets.
 - **A typed slash command.** A line the person types that starts with `/`
   is read by Claude Code as a command or skill, which runs without the
   `Skill` tool, so the hook's skill check does not see it. It can name

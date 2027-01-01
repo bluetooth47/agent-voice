@@ -1,0 +1,7 @@
+#!/usr/bin/bash
+# A pretend program with a window: only what the window shows says that it is
+# done. It stays open until Enter is pressed or it is closed.
+printf '\n  RENDERING PLEASE WAIT\n'
+for (( i = 0; i < ${1:-180}; i++ )); do sleep 1; done
+printf '\e[2J\e[H\n  PICTURE FINISHED\n\n  Press Enter to close\n'
+read -r

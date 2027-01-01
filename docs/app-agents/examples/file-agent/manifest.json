@@ -1,18 +1,22 @@
 {
-  "manifest": 1,
+  "manifest": 2,
   "id": "file-agent",
   "name": "File agent",
   "wakePhrase": "file agent",
-  "job": "Finds where a file or folder is on this machine and says why, up to three paths, never contents.",
+  "short": "Finds files",
+  "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+  "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+  "say": "File agent, find the lab report that mentions a firewall.",
   "model": {"program": "claude", "model": "haiku"},
   "level": "edits",
-  "tools": ["read", "edit"],
+  "tools": ["read", "edit", "index"],
   "changes": [
     {"tool": "edit", "paths": ["~/Documents/INDEX.md"],
      "what": "Keeps ~/Documents/INDEX.md current when folders change."}
   ],
   "instructions": "instructions.md",
-  "reply": {"shape": ["paths", "why each", "what tells them apart"], "maxChars": 800},
+  "settings": "settings.json",
+  "reply": {"shape": ["paths", "why each", "what tells them apart"], "maxChars": 2000},
   "excludedPaths": {"ignoreFile": "private-paths"},
   "notes": "none"
 }

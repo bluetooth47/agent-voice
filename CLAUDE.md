@@ -59,9 +59,12 @@ runner, it runs on one process; `AGENTVOICE_JOBS=1` forces that. A test that pas
 something a thread has not finished writing. One is the Claude Code version: when
 `claude --version` is not `ClaudeCode.APP_RECORDED_CLI` the check fails naming both,
 because `permission_hook.grep_globs` and `TRANSCRIPT_NAMES` copy Claude Code 2.1.x and
-an application agent's launch refuses any other version. Re-check those two, record the
+an application agent's turn refuses any other version. Re-check those two, record the
 init turns again (`tests/fixtures/app-agents/claude/tools/`), then move the constant.
-Without claude it says not run. Each run gets a temp folder of its own
+Read the new version's tool list too: no agent is given a search or listing tool, and
+every such name belongs in `permission_hook.SEARCH_REFUSED` and `TRUSTED_MATCHER`; and
+run `tests/fixtures/mentions/record.py` again, since which paths in a prompt it reads by
+itself can change. Without claude it says not run. Each run gets a temp folder of its own
 (the check sets TMPDIR; `tests/conftest.py` makes `agentvoice-run-*` and
 points TMPDIR and `tempfile.tempdir` at it), and the suite fails when that
 is not empty at the end, or when a name this project makes (`av*`,
@@ -303,13 +306,13 @@ argument is the file -- and describes a search not at all: `Grep`'s arguments
 are a pattern and a directory while its output is whatever lies beneath one.
 So reading `credentials.json` asked and grepping the folder it sits in did
 not, for the same bytes. Found by a marketplace reviewer against cba1abf,
-after the adversarial review and 569 tests had both missed it. `CONTENT_SEARCH`
-is the list of tools that hand back file contents they were never asked for by
-name, and for those the check runs over what `rg --files` says the search
-would actually read -- which applies .gitignore, so an ignored `.env` that
-could never appear in results does not produce a prompt about nothing. Glob is
-deliberately not on that list: it returns paths, and that a file exists is a
-smaller thing than what is in it.
+after the adversarial review and 569 tests had both missed it. The first fix judged a search by
+what `rg --files` said it would read. **Since the application agents v2 the hook refuses
+Glob and Grep to every Claude agent, voice or application** (`SEARCH_REFUSED`, first
+thing in `decide`): a search cannot be judged before it runs. The hook is the
+guard here, for voice agents too. File search is the daemon's own (below), and
+judges every file when it answers. A shell search is only read as words: one that starts
+above the private files brings a card (`_broad_search`, a help, not a guard).
 
 **Spoken text must not travel in argv.** `/proc/<pid>/cmdline` is mode 0444
 with no hidepid on an ordinary Linux box, so anything passed as a command-line
@@ -361,20 +364,52 @@ halves, at the call and again before its answer is handed back; and it
 judges each chat with `may_replay` (or the `all` scope) *before* the chat
 is matched, counted or quoted, because a count is a disclosure too.
 
-Application agents (`docs/app-agents/recipe.md`) are on the Crew map too,
-in a sidebar, and a link drawn to one is the only thing that lets an agent
-use it: no per-agent switch, no tool switch of the caller's and no "Link
+Application agents (`docs/app-agents/running.md`) are on the Crew map too,
+in a sidebar, and for a voice agent a link drawn to one is the only thing that lets it use it: no per-agent switch, no tool switch of the caller's and no "Link
 everyone" (which leaves them out) can. A link into one carries only ask
-and delegate, none out of one counts, and it counts only while the agent's
+and delegate, none out of one counts (one application agent asks another through its
+approved manifest instead, below), and it counts only while the agent's
 approval holds now (`Crew` is told the approved ids and the waiting ones;
 a link into a waiting one counts for nothing until it is approved again).
-On Antigravity one runs *focused*, told its rules and not held to them
-(`focused.py`), so there it answers the person only, at Ask only, and a link
-into it counts for nothing: a "focused" answer is never accepted for callers.
+On Antigravity one runs in a closed box (`agy_sandbox.py`) or not at all: held
+to its folders and the files it may write, told the rest (`focused.py`; `DISCLOSURE` is what the person is
+told of it, and none of that is ever called enforced), always at Ask. The unit
+the box is in outlives our child, so anything that ends a turn goes through
+`Box.stop`, never `stop_tree` alone. A link into it counts for nothing until the
+person turns on "Let my agents ask it anyway" for that agent; then each caller
+word has its own chat (`_Chat`), and a new way to hand it work sets
+`call_grant` and calls `agy_sandbox.forget` when the permission goes.
 The person talking, typing or pressing Talk needs no link, so nothing an
 agent runs may pass for the person: the typed folder, `agentvoice type`
 and `agentvoice talk-to` are behind the crew guard, and a new way to reach
 an application agent goes through the same four checks and that guard.
+
+What application agents gained with format 2, and where each rule lives:
+
+- **Search is the index only** (`appindex.py`, the `index` tool). A helper in a
+  bubblewrap box with no network reads the files, a second box converts documents, and
+  every answer is judged again by the asker's rules (and the rules of whoever it is
+  asked for) as it is given. No bubblewrap or user systemd means no file search, said
+  plainly and never a fallback to reading unboxed. Its copy of the words is
+  `DATA/app-index`, refused to application agents; the hook refuses a voice agent on
+  Claude Code a read of it (agents with no hook are not stopped).
+- **What you choose is sealed** (`appsettings.py`): choices missing, broken or changed by
+  hand stop the agent, and so does a rule with no value; only a setting that is no
+  rule may take its default. The rules they hold are judged by `apprules.py`.
+- **Hold and show** (`hold.py`): an approval, raised level, loosened rule, new link or
+  switched-on tool that Agent Voice's own pages did not confirm does not count; it is
+  listed on the Application Agents page until confirmed or put back. Taking away counts
+  at once. A new way to loosen something goes through it. `hold.LIMIT` says what it
+  does not stop, and the page says the same words.
+- **Asks** (`appasks.py`, `crew_links.asks_refusal`): one application agent asks another
+  only if its approved manifest names it (and its `asks.allow` setting, where its page has
+  one, is on), and for a caller only if that caller may ask both. One judge at the call, after the card, before the start, on the sweep, before
+  the answer, and at every tool of a target on Claude Code; no third hop.
+- **Changing by talking** (`appproposals.py`): the agent only proposes; a card built from the proposed values and
+  the saved settings, showing what was asked, is what writes, on the person's yes.
+- **Watches** (`appwatch*.py`) only look: records, `/proc`, stats and, when allowed, a
+  window picture read by `tesseract` here and kept nowhere. Desktop messages use fixed
+  words; only a phone message the person set to detailed names the watch.
 
 **A switch that says off has to be off where the CLI looks.** `claude -p`
 starts every MCP server in the user's own settings, every project's

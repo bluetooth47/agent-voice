@@ -1,0 +1,20 @@
+{
+  "manifest": 1,
+  "id": "visualizer",
+  "name": "Visualizer",
+  "wakePhrase": "picture agent",
+  "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+  "model": {"program": "claude", "model": "sonnet"},
+  "level": "edits",
+  "tools": ["read", "edit"],
+  "skills": [
+    {"name": "sample-design", "from": "installed"}
+  ],
+  "changes": [
+    {"tool": "edit", "paths": ["~/Pictures/agent-visuals/**"],
+     "what": "Writes and rewrites picture files in ~/Pictures/agent-visuals."}
+  ],
+  "instructions": "instructions.md",
+  "reply": {"shape": ["file", "what it shows"], "maxChars": 600},
+  "notes": "none"
+}

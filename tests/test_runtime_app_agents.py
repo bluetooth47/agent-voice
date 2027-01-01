@@ -47,7 +47,7 @@ import runtime
 import tooldetect
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
@@ -557,6 +557,9 @@ def run_app(*args, setter=None):
     return code, out.getvalue(), err.getvalue()
 
 
+#: What format 2 added beside them (tests/test_app_report.py holds the shape).
+FORMAT_2_KEYS = {"format", "about", "say", "short", "mayAsk", "approvedRules", "settings",
+                 "choices", "askAnyway", "hold", "limits", "items", "status", "sources", "last", "held", "ready"}
 AGENT_KEYS = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerprint",
               "approvedFingerprint", "asks", "manifest", "parts", "detected", "approved", "granted",
               "links", "backend", "did", "alsoLoads"}
@@ -574,11 +577,12 @@ def test_app_list_json_is_in_the_frozen_shape(world):
     code, out, _ = run_app("list", "--json")
     assert code == 0
     got = json.loads(out)
-    assert set(got) == {"version", "folder", "readable", "why", "ceiling", "agents", "refused"}
-    assert got["version"] == 1 and got["ceiling"] == 64 and got["readable"] is True
+    assert set(got) == {"version", "folder", "readable", "why", "ceiling", "shared", "hold",
+                        "agents", "refused"}
+    assert got["version"] == 2 and got["ceiling"] == 64 and got["readable"] is True
     assert got["folder"] == str(world.root) and got["why"] == ""
     by = {a["id"]: a for a in got["agents"]}
-    assert all(set(a) == AGENT_KEYS for a in got["agents"])
+    assert all(set(a) == AGENT_KEYS | FORMAT_2_KEYS for a in got["agents"])
     fa = by["file-agent"]
     assert fa["state"] == "approved" and fa["why"] == "" and fa["changed"] == []
     assert fa["fingerprint"] == fa["approvedFingerprint"] and re.fullmatch("[0-9a-f]{32}", fa["fingerprint"])
@@ -637,7 +641,8 @@ def test_check_validates_a_folder_and_approves_nothing(world, tmp_path):
     shutil.copytree(EXAMPLES / "web-agent", drafts / "web-agent")
     before = world.shell.read_text()
     code, out, _ = run_app("check", str(drafts / "web-agent"), "--json")
-    assert code == 0 and json.loads(out) == {"ok": True, "id": "web-agent", "problems": []}
+    assert code == 0 and json.loads(out) == {"ok": True, "id": "web-agent",
+                                                   "problems": [], "warnings": [], "settings": []}
     assert world.shell.read_text() == before and cfg().app_agents() == []
     m = json.loads((drafts / "web-agent" / "manifest.json").read_text())
     m["id"] = "guide"
@@ -645,10 +650,17 @@ def test_check_validates_a_folder_and_approves_nothing(world, tmp_path):
     code, out, _ = run_app("check", str(drafts / "web-agent" / "manifest.json"), "--json")
     got = json.loads(out)
     assert code == 1 and any("id" in p for p in got["problems"])
-    # One another application agent already holds.
+    # A copy of an installed one is its next version, and said to be.
     shutil.copytree(EXAMPLES / "web-agent", drafts / "other" / "web-agent")
     put(world)
     code, out, _ = run_app("check", str(drafts / "other" / "web-agent"), "--json")
+    assert code == 0 and any("replaces it" in w for w in json.loads(out)["warnings"])
+    # Another agent under an id an application agent already holds is refused.
+    was = (drafts / "other" / "web-agent" / "manifest.json").read_text()
+    (drafts / "other" / "web-agent" / "manifest.json").write_text(json.dumps(
+        {**json.loads(was), "name": "Weather", "wakePhrase": "weather"}))
+    code, out, _ = run_app("check", str(drafts / "other" / "web-agent"), "--json")
+    (drafts / "other" / "web-agent" / "manifest.json").write_text(was)
     assert code == 1 and any("taken by the application agent" in p for p in json.loads(out)["problems"])
     # And a voice agent's wake phrase.
     shutil.rmtree(world.root / "web-agent")

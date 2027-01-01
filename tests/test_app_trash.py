@@ -37,6 +37,10 @@ import runtime
 from test_permission_hook_app_changes import (  # noqa: F401  (fixtures)
     approve, argv, asked, theo, visualizer, world, write)
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 LEVELS = ("ask", "edits", "trusted")
 STAMP = "2026-12-21T101500"
 WHO = ("main", "theo", "app-person", "app-caller")
@@ -147,7 +151,7 @@ def test_a_search_from_above_that_would_reach_it_is_refused(world, agents, monke
                                                             who, level, tool, args, root):
     """A Glob or Grep from the home, the data folder or the agents' folders
     whose listing, its glob and type applied, holds a file in the trash.
-    Mutation: in trash_refusal drop the `_trash_search` call, and every
+    Mutation: in trash_check drop the `_folder_search` call, and every
     one is allowed (or asked)."""
     as_who(world, monkeypatch, who, level)
     path = {"home": world.home, "data": agents.parent, "agents": agents}[root]
@@ -169,7 +173,7 @@ def test_a_search_from_above_that_reaches_nothing_in_it_is_not_refused_for_it(
         world, agents, monkeypatch, asked, tool, args):
     """Judged by what the search would read, not by where it starts: the
     trash holds no .py file and nothing under Documents. Mutation: in
-    _trash_search list with no glob (`globs = []`), and these are
+    glob_reach._reader match anything, and these are
     refused."""
     as_who(world, monkeypatch, "theo", "trusted")
     d, r = hook.decide(tool, {**args, "path": str(world.home)})
@@ -386,15 +390,19 @@ def test_the_trash_check_comes_straight_after_the_gate():
     returns = sorted((n for n in ast.walk(fn) if isinstance(n, ast.Return)),
                      key=lambda n: n.lineno)
     early = [ast.unparse(r) for r in returns if r.lineno < calls[0].lineno]
-    assert early == ["return ('deny', gate.refusal)"]
-    denials = [r for r in returns if ast.unparse(r) == "return _trash_denial(trash_why)"]
+    assert early == ["return ('deny', SEARCH_SAID)", "return ('deny', odd)", "return ('deny', gate.refusal)"]
+    denials = [r for r in returns if "_trash_denial(trash_why)" in ast.unparse(r)]
     assert len(denials) == 2
     between = [ast.unparse(r) for r in returns
                if denials[0].lineno < r.lineno < denials[1].lineno]
-    assert between and all(r.startswith(("return _not_given_denial(", "return _excluded_denial(",
-                                         "return _reach_denial(", "return ('deny',"))
+    assert between and all(r.startswith(("return _hidden_denial()", "return _not_given_denial(", "return _excluded_denial(",
+                                         "return _reach_denial(", "return _ruled_denial(",
+                                         "return _store_denial(", "return _looked_denial(",
+                                         "return ('deny',"))
                            for r in between), between
     assert hook._trash_denial("x")[0] == "deny"
+    for tool in ("folder_list", "index_search"):
+        assert hook._looked_denial(hook.APP_PREFIX + tool, {})[0] == "deny"
 
 
 # --- G1 round 1 -----------------------------------------------------------------------
@@ -473,7 +481,7 @@ def test_a_trash_of_another_programs_is_not_refused(world, agents, monkeypatch, 
 
 def test_an_absolute_glob_is_judged_with_its_own_glob(world, agents, monkeypatch, asked):
     """G1 round 1: the pattern split at its fixed folder, the rest its
-    glob: the trash holds .md files only. Mutation: in _glob_splits return
+    glob: the trash holds .md files only. Mutation: in glob_starts add
     every rest as "**" (no glob), and the .py search is refused."""
     as_who(world, monkeypatch, "theo", "trusted")
     assert hook.decide("Glob", {"pattern": f"{agents}/**/*.py"})[0] == "allow"
@@ -490,7 +498,7 @@ def test_a_glob_through_a_link_in_the_project_is_refused(world, agents, monkeypa
                                                          who, level):
     """G1 round 1: `link/.tr*/**` with `link -> AGENTS_DIR`: its fixed part
     resolves above the trash, and is listed from where it resolves.
-    Mutation: in _trash_listed list from `root` as written (not its real
+    Mutation: in glob_starts add each folder as written (not its real
     path), and it is allowed."""
     as_who(world, monkeypatch, who, level)
     proj = world.home / "p"

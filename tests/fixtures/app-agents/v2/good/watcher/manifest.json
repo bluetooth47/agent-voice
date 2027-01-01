@@ -1,0 +1,37 @@
+{
+  "manifest": 2,
+  "id": "watcher",
+  "name": "Watcher",
+  "wakePhrase": "watcher",
+  "short": "Watches and tells you",
+  "job": "Watches a session, program, file or window here and tells the person when it needs them.",
+  "about": "Watches something on this computer and tells you when it needs you. It only looks: it can’t click, type or change anything.",
+  "say": "Watcher, tell me when the build in Claude Desktop is done.",
+  "model": {
+    "program": "claude",
+    "model": "haiku"
+  },
+  "level": "ask",
+  "tools": [
+    "watch"
+  ],
+  "instructions": "instructions.md",
+  "reply": {
+    "shape": [
+      "what it watches",
+      "until when"
+    ],
+    "maxChars": 400
+  },
+  "settings": "settings.json",
+  "watches": {
+    "kinds": [
+      "session",
+      "program",
+      "file",
+      "window"
+    ],
+    "pictures": true
+  },
+  "notes": "none"
+}

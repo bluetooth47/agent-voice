@@ -13,6 +13,9 @@ until they exit. STEPS is JSON:
   pending_to_other  send it into a pipe this process does not hold (a
                     `cat` reads the other end), as a pipeline would
   permit_from_file  give permit its stdin from this file instead of a pipe
+  change            {"id", "line_file"}: run `agentvoice app change ID` alone,
+                    with that file's bytes written down its pipe; with
+                    "argv", that command instead
 
 It prints what came back as one JSON line.
 """
@@ -22,8 +25,23 @@ import sys
 
 steps = json.loads(sys.argv[3])
 av = steps["agentvoice"]
-cid = steps["id"]
 out = {}
+if steps.get("change"):
+    with open(steps["change"]["line_file"], "rb") as f:
+        line = f.read()
+    argv = steps["change"].get("argv") or [av, "app", "change", steps["change"]["id"]]
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE)
+    try:
+        p.stdin.write(line)
+        p.stdin.flush()
+    except BrokenPipeError:
+        pass
+    text, err = p.stdout.read(), p.stderr.read()
+    p.wait(timeout=30)
+    print(json.dumps({"rc": p.returncode, "out": text.decode(), "err": err.decode()}))
+    sys.exit(0)
+cid = steps["id"]
 
 if steps.get("pending_to_other"):
     import os

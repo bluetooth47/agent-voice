@@ -1,0 +1,18 @@
+{
+ "file-agent": {
+  "fingerprint": "f0a2958522ac407dd789dbfaa86dc769",
+  "parts": {
+   "manifest": "456435424eab1d8307a45d2c02161e1a",
+   "instructions": "1d3e0b1b8378ea0a3c30445c83d547be",
+   "skills": {}
+  }
+ },
+ "web-agent": {
+  "fingerprint": "5e4bdf3705ae38411d878697f0bd938d",
+  "parts": {
+   "manifest": "91695e80f770c0d373b2307e9c7b1cf7",
+   "instructions": "688d1a113055baa13f47efd06d6fffd4",
+   "skills": {}
+  }
+ }
+}

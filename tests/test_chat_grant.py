@@ -41,7 +41,7 @@ def answer(body: dict):
     import cards
     verdict = ("allow-session" if body.get("session") is True else "allow") \
         if body.get("allow") is True else "deny"
-    cardhelp.answer_after(cards.LOCAL_DESK, 0.0, verdict)
+    cardhelp.answer_when_up(cards.LOCAL_DESK, verdict)
 
 
 def asks(tool="Bash", cmd="rm -rf build", session=SID) -> bool:
@@ -73,9 +73,8 @@ def test_the_prompt_offers_it_only_with_a_conversation_to_scope_it_to(card_desk)
     seen = {}
     for session, want in ((SID, True), ("", False), ("not-a-uuid", False)):
         seen.clear()
-        t = cardhelp.peek(card_desk, seen)
+        cardhelp.answer_when_up(card_desk, "deny", seen=seen)
         hook.decide("Bash", {"command": "ls"}, session)
-        t.join()
         assert seen.get("sessionWide") is want, session
 
 
@@ -84,9 +83,8 @@ def test_allow_all_is_refused_for_a_card_that_did_not_offer_it(card_desk):
     had no conversation to scope it to -- the answer does not match the
     question -- and the question is denied, not allowed once."""
     seen = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "allow-session", seen=seen)
+    cardhelp.answer_when_up(card_desk, "allow-session", seen=seen)
     decision, reason = hook.decide("Bash", {"command": "ls"}, "")
-    t.join()
     assert seen.get("sessionWide") is False
     assert decision == "deny" and "whole chat" in reason
     assert not hook.granted("")
@@ -207,7 +205,7 @@ def test_the_cli_sends_the_session_answer():
     """The verdict the overlay passes is handed to the daemon as it is, and
     the daemon turns a checked one into the grant (cards.py, phase M7)."""
     body = (ROOT / "bin" / "agentvoice").read_text()
-    assert "allow|allow-session|deny" in body
+    assert "allow|allow-session|allow-loosen|deny" in body
     import cards
     desk = cards.Desk(summon=lambda cid: None)
     out = {}

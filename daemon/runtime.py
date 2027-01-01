@@ -555,6 +555,11 @@ DEFAULTS = {
     # effort choice, and approval timestamp. Written only by the Application
     # Agents page; defaults-only in the manifest, no TOML alias.
     "appAgentApprovals": [],
+    # Places no agent may touch (the app agents v2 contract, section 4): up to
+    # 64 paths, set on Communal. The permission hook holds Claude Code's
+    # agents to it (apprules.py); every agent is told it. A list Omarchy cannot
+    # draw a control for, so defaults-only in the manifest; no TOML alias.
+    "neverTouch": [],
     # Crew map teams (G1 item 21): [{"name": "...", "members": [...]}], at most
     # 16 teams, name 1 to 40 plain characters, members valid ids. Grants
     # nothing; written only on the Crew map page; defaults-only, no TOML alias.
@@ -722,6 +727,9 @@ class Config:
     def __init__(self) -> None:
         self._stamps: tuple = ()
         self._values: dict = dict(DEFAULTS)
+        #: The same as saved, before what the person did not confirm was left
+        #: out of it (hold.counting).
+        self._saved: dict | None = None
         self.source = "defaults"
         self.reload()
 
@@ -737,9 +745,15 @@ class Config:
         # it: settings_readable() tells "read, all defaults" from "unread".
         self._entry_found = False
         self._ambiguous = False
+        #: Whether the file was read, or is not there: with no entry in it the
+        #: person has set nothing, which is not the same as not knowing.
+        self._shell_known = False
         self._twice = set()
         try:
             data = json.loads(SHELL_JSON.read_text(), object_pairs_hook=self._pairs)
+        except FileNotFoundError:
+            self._shell_known = not SHELL_JSON.is_symlink()     # a link to nothing is not nothing
+            return {}
         except Exception:
             return {}
         bar = data.get("bar") or {}
@@ -753,7 +767,9 @@ class Config:
                     # makes it say two things: a guard reading it closes.
                     self._ambiguous = (any(id(o) in self._twice for o in (data, bar, layout))
                                        or self._has_twice(entry))
+                    self._shell_known = True
                     return {k: v for k, v in entry.items() if k != "id"}
+        self._shell_known = True
         return {}
 
     def _has_twice(self, node) -> bool:
@@ -812,7 +828,8 @@ class Config:
 
     def reload(self) -> bool:
         """True if anything on disk changed since the last read."""
-        stamps = (self._stamp(SHELL_JSON), self._stamp(config_toml()))
+        import hold
+        stamps = (self._stamp(SHELL_JSON), self._stamp(config_toml()), hold.stamp())
         if stamps == self._stamps:
             return False
         self._stamps = stamps
@@ -821,11 +838,29 @@ class Config:
         merged.update(self._from_toml())
         widget = self._from_shell_json()
         merged.update(widget)
+        # From either file: what was not confirmed on a page does not count.
+        self._saved = merged
+        if self._ambiguous or not self._shell_known:
+            # shell.json can't be read, or says two things: nothing it may have
+            # limited is known, so nothing is given.
+            merged = hold.nothing(merged)
+        else:
+            merged = hold.counting(merged)
         changed = merged != self._values
         self._values = merged
-        self.source = f"shell.json[{PLUGIN_ID}]" if widget else (
+        self.source = f"shell.json[{PLUGIN_ID}]" if self._entry_found else (
             "agentvoice.toml" if config_toml().exists() else "defaults")
         return changed
+
+    def saved(self, key: str):
+        """A setting as it is saved, held changes included: only for reading
+        one to write it back, never to decide anything by."""
+        return self.saved_values().get(key, DEFAULTS.get(key))
+
+    def saved_values(self) -> dict:
+        # A test that sets _values itself saved just those.
+        got = getattr(self, "_saved", None)
+        return self._values if got is None else got
 
     def __getitem__(self, key: str):
         # The bar schema has no float type, so confidence travels as a whole
@@ -1370,6 +1405,34 @@ class Config:
             return False
         return not present or getattr(self, "_entry_found", False)
 
+    def never_touch(self) -> tuple[list, str]:
+        """(the shared "never touch" list, why it cannot be used). It is kept
+        in shell.json alone, so only that file has to be readable. A list that
+        cannot be read whole is no list: whoever is held to it refuses."""
+        if self.source != "test" and (getattr(self, "_ambiguous", False)
+                                      or not getattr(self, "_shell_known", False)):
+            return [], "the settings can't be read"
+        raw = self._values.get("neverTouch", [])
+        import apprules
+        if isinstance(raw, list) and (raw == [] or apprules.plain_places(raw)):
+            # An entry that went from it without the person's yes on a page
+            # still counts (hold.py, "hold and show").
+            import hold
+            try:
+                got = hold.shared(list(raw))[0]
+            except Exception:  # noqa: BLE001 -- closed: whoever is held to it refuses
+                got = None
+            if got is None:
+                return [], hold.NOT_TOLD
+            return got, ""
+        import appsettings
+        if not isinstance(raw, list):
+            return [], "neverTouch is not a list"
+        if len(raw) > apprules.NEVER_MAX:
+            return [], f"neverTouch holds more than {apprules.NEVER_MAX} places"
+        why = appsettings.misfit({"part": "path-list", "key": "neverTouch"}, raw)
+        return [], f"neverTouch: {why or 'it holds something that is not a place'}"
+
     def notes_write_for(self, agent_id: str | None) -> bool:
         """Whether this agent may write notes through the notes tools (merged
         plan, Phase 14). `agent_id` is "" or "main" for the main agent, else
@@ -1754,7 +1817,20 @@ class Config:
             return None
         if view.home is None:
             return None
-        return _app_spec_from(agent, entry, view.home)
+        import hold
+        settings = self.app_settings(agent)
+        judged = hold.judge(agent_id, entry, settings.pop("powers", None))
+        if not judged.ok:
+            return None
+        return _app_spec_from(agent, hold.effective(entry, judged), view.home, settings)
+
+    def app_hold(self, agent, entry):
+        """What is held of the application agent `agent`'s approval `entry`
+        (hold.Judged), read now; None when there is no approval."""
+        import hold
+        if entry is None or agent is None or not agent.ok:
+            return None
+        return hold.judge(agent.id, entry, self.app_settings(agent).get("powers"))
 
     def app_agents(self) -> list[dict]:
         """The application agents approved now, each as agent_by_id gives it
@@ -1809,7 +1885,10 @@ class Config:
         why = appagents.approval_refusal(agent, self._values.get("appAgentApprovals"), launched)
         if why:
             return _home_reason(why, view)
-        return "" if self._app_spec(agent_id, view) is not None else "it is not approved"
+        if self._app_spec(agent_id, view) is not None:
+            return ""
+        held = self.app_hold(agent, view.entries.get(agent_id))
+        return (held.why if held is not None and not held.ok else "") or "it is not approved"
 
     def app_ids(self) -> tuple[frozenset, frozenset]:
         """(`apps`, `held`) for crew_links (G1 item 16), read now: the ids of
@@ -1867,7 +1946,24 @@ class Config:
         spec = self._app_spec(agent_id) if isinstance(agent_id, str) else None
         return spec["fingerprint"] if spec else ""
 
-    def caller_refusal(self, word: str | None) -> str:
+    def app_settings(self, agent) -> dict:
+        """What the person chose for the application agent `agent` (an
+        appagents.AppAgent read now), as its spec carries it: `why` it may
+        not run on them ("" when it may), `rev`, `values`, and `rules` as
+        {rule: value}. Read from disk on every call, never through the
+        daemon's cache: the file changes with no setting changing."""
+        if agent.page is None:
+            return {"why": "", "rev": 0, "values": {}, "rules": {}, "powers": {}}
+        import appsettings
+        import hold
+        got = appsettings.read(agent.id, agent.page, (agent.parts or {}).get("settings", ""))
+        if got.state != "ok":
+            return {"why": got.why or "its choices cannot be used", "rev": got.rev,
+                    "values": {}, "rules": {}, "told": "", "powers": None}
+        return {"why": "", "rev": got.rev, "values": got.values, "rules": got.rules,
+                "told": appsettings.told(agent.page, got), "powers": hold.powers(agent.page, got)}
+
+    def caller_refusal(self, word: str | None, target: str = "") -> str:
         """Why `word` is not a caller an application agent may be launched
         for ("" when it is: G1 item 9): the person (PERSON_CALLER), the main
         agent, or a voice agent agent_by_id finds now. An application agent
@@ -1877,6 +1973,15 @@ class Config:
             return "the settings can't be read, so who is asking cannot be checked"
         if word == PERSON_CALLER or word == "main":
             return ""
+        import callerword
+        who = callerword.parse(word)
+        if who is not None and who[1]:
+            # An application agent asking `target` for someone (section 7 of
+            # the app agents v2 contract): judged by the one function. With no
+            # target it can't be, and is refused.
+            import crew_links
+            return crew_links.asks_refusal(self.crew(), crew_links.Ask(*who, target),
+                                           self)[0].rstrip(".")
         if not isinstance(word, str) or not _AGENT_ID.fullmatch(word):
             return "the caller is not the person or an agent id"
         if word in APP_RESERVED_IDS:
@@ -1895,9 +2000,10 @@ class Config:
         """caller_refusal(word) == ""."""
         return self.caller_refusal(word) == ""
 
-    def app_report(self) -> dict:
-        """`agentvoice app list --json`, in the shape G1 item 6 froze."""
-        return _app_report(self)
+    def app_report(self, page: bool = False) -> dict:
+        """`agentvoice app list --json [--page]`: the shape G1 item 6 froze,
+        with format 2's keys beside it (appreport)."""
+        return _app_report(self, page)
 
     # --- running them (E4a) ---------------------------------------------------------
 
@@ -1930,10 +2036,14 @@ class Config:
         an agent on a backend with no hook never reaches that match: it could
         type to an application agent as the person. So while any agent that
         runs here is on such a backend, a typed line to an application agent
-        is refused and this says why; speaking to it still works. A focused
-        application agent (Antigravity) is such a backend too, except for a
-        line to itself (`target`): it gains nothing by asking itself. Until the
-        popup check (item 14 (i), with click to talk) exists."""
+        is refused and this says why; speaking to it still works. An
+        application agent on Antigravity is such a backend too, but runs in a
+        closed box that nothing here can be typed from (the person's yes of
+        2026-12-29; bench/app-agents/test_agy_box_real.py shows it). So it
+        counts only while that box is not known to work here, and never for a
+        line to itself (`target`): it gains nothing by asking itself. A voice
+        agent or the main agent on Antigravity has no box and always counts.
+        Until the popup check (item 14 (i), with click to talk) exists."""
         if not self.settings_readable():
             return ("the settings can't be read, so whether every agent here has the permission "
                     "hook cannot be told; type to it once they can")
@@ -1949,7 +2059,8 @@ class Config:
         for s in self.app_agents():
             if s["id"] != target and s["agent"] and s["agent"] not in HOOKED_PROGRAMS:
                 import appagents
-                if appagents.is_focused(s["agent"]):        # any other runs nowhere
+                # Any other runs nowhere.
+                if appagents.is_focused(s["agent"]) and not appagents.is_boxed(s["agent"]):
                     unguarded.append((s["label"], s["agent"]))
         if not unguarded:
             return ""
@@ -2280,7 +2391,7 @@ def _claude_home_now(cached: bool) -> tuple[Path | None, str]:
 #: named <id>-<19 digits> (agentfs._TRASHED), so neither is taken for the
 #: other. No agent reads, writes, lists or searches it, at any level
 #: (permission_hook.trash_refusal); only the person puts a folder back, by
-#: hand (docs/app-agents/recipe.md).
+#: hand (docs/app-agents/running.md).
 APP_TRASH = ".trash"
 #: The most names tried for one move: `<id>-<time>`, then `-2` and up.
 APP_TRASH_TRIES = 50
@@ -2500,7 +2611,7 @@ def _app_pins(entry: dict, tools) -> dict[str, str]:
     return out
 
 
-def _app_spec_from(agent, entry: dict, home: Path) -> dict:
+def _app_spec_from(agent, entry: dict, home: Path, settings: dict) -> dict:
     """The spec agent_by_id gives for an approved application agent (G1 item
     22): every key the hook, the crew server and the per-agent accessors
     read, the voice-only ones empty, plus what only an application agent
@@ -2519,6 +2630,8 @@ def _app_spec_from(agent, entry: dict, home: Path) -> dict:
     program = _person_choice(entry, "program", suggest.get("program"),
                              lambda v: bool(_PROGRAM.fullmatch(v)))
     suggest = _suggested_for(suggest, program)
+    told = settings.pop("told", "")
+    settings.pop("powers", None)
     return {
         "kind": "app",
         "id": agent.id,
@@ -2552,7 +2665,9 @@ def _app_spec_from(agent, entry: dict, home: Path) -> dict:
         "voice": "",
         "speed": 0,
         "narration": "",
-        "instructions": agent.instructions,
+        # And, after them, what the person chose on its settings page: by
+        # file, never argv (each adapter's preamble).
+        "instructions": agent.instructions + (f"\n\n{told}" if told else ""),
         # What only an application agent has.
         "fingerprint": agent.fingerprint,
         "job": m.get("job", ""),
@@ -2563,7 +2678,17 @@ def _app_spec_from(agent, entry: dict, home: Path) -> dict:
         "notes": m.get("notes", "none"),
         "excludedPaths": isinstance(excluded, dict),
         "ignoreFile": str(agent.folder / ignore) if isinstance(ignore, str) and ignore else "",
+        # The bytes of it the approval covers (format 2; "" for format 1,
+        # whose fingerprint never did).
+        "ignoreSha": appagents._sha(agent.ignore_bytes) if ignore and agent.format == 2 else "",
         "askedLevel": m.get("level", "ask"),
+        # Format 2 (the app agents v2 contract): its choices as read for this
+        # very spec, whom it may ask, and what it may watch.
+        "format": agent.format,
+        "settings": settings,
+        "page": agent.page,
+        "asks": list(m.get("asks", [])),
+        "watches": json.loads(json.dumps(m["watches"])) if "watches" in m else None,
         # What Claude Code also reads beside the approved files, as the
         # person accepted it on its card (G1 item 26 part 4): the digest of
         # the sentence they were shown (also_loads_digest), "" when none.
@@ -2878,7 +3003,7 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     why = kernel_refusal()
     if why:
         return AppLaunch(why, code=OLD_KERNEL_CODE)
-    why = cfg.caller_refusal(caller)
+    why = cfg.caller_refusal(caller, agent_id)
     if why:
         return AppLaunch(why)
     if not isinstance(fingerprint, str) or not _BARE_FP.fullmatch(fingerprint):
@@ -2899,6 +3024,15 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     if spec["agent"] != program:
         return AppLaunch(f"it is set to run on {spec['agent'] or 'no program'} now, not "
                          f"{program or 'this program'}")
+    why = spec["settings"]["why"]
+    if why:
+        # The person's choices cannot be used: never on the defaults instead.
+        return AppLaunch(why, code="choices")
+    import apprules
+    why = appagents.rules_refusal(adapter, spec["settings"]["rules"]) \
+        or apprules.shell_refusal(cfg, spec)
+    if why:
+        return AppLaunch(why, code="rule-not-held")
     if program == "claude":
         # G1 item 26 part 4: on Claude Code, only once the person accepted
         # what it also reads beside the approved files, as the card says it
@@ -2909,13 +3043,43 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     who = "person" if caller == PERSON_CALLER else "callers"
     if who == "callers" and appagents.is_focused(adapter):
         # Its rules are told, not enforced, so nothing would limit what one
-        # agent could have it do for another: the person only.
-        return AppLaunch("it is focused, not enforced, so only you can use it", code="focused")
+        # agent could have it do for another: the person only, unless they
+        # turned on its own switch with the whole warning before them. Then it
+        # is judged as for the person, who let them.
+        import crew_links
+        why = crew_links.anyway(cfg, agent_id)[2]
+        if why:
+            return AppLaunch(why.rstrip("."), code="focused")
+        who = "person"
     why = appagents.backend_refusal(agent.manifest, adapter, who, spec["level"],
                                     program=program)
     if why:
         return AppLaunch(why)
     return AppLaunch("", spec, agent, view.home)
+
+
+def app_ready_spec(cfg, agent_id, fingerprint, program) -> tuple[dict | None, str]:
+    """(the spec of the application agent `agent_id`, started under
+    `fingerprint` on `program`, "") when it may go on, or (None, why): not
+    approved in that form, set to run on another program now, its choices not usable, or a rule its program does not hold. One
+    reading, so what is checked is what is used. For a process already
+    running, at each of its calls; a launch asks the same in app_launch_check."""
+    import hmac
+
+    import appagents
+    spec = cfg.agent_by_id(agent_id)
+    if not isinstance(spec, dict) or spec.get("kind") != "app":
+        return None, "it is not approved now"
+    if not isinstance(fingerprint, str) or not hmac.compare_digest(spec["fingerprint"],
+                                                                   fingerprint):
+        return None, "its files are not the ones it was started with"
+    if spec["agent"] != program:
+        return None, "it is set to run on another program now"
+    import apprules
+    why = spec["settings"]["why"] or appagents.rules_refusal(spec["agent"],
+                                                             spec["settings"]["rules"]) \
+        or apprules.shell_refusal(cfg, spec)
+    return (None, why) if why else (spec, "")
 
 
 def _audit_app_refused(agent_id, caller, code: str) -> None:
@@ -3994,24 +4158,27 @@ def also_loads_refusal(spec, claude_home) -> str:
 
 # --- `agentvoice app list --json` (G1 item 6) --------------------------------------
 
-APP_LIST_VERSION = 1
+APP_LIST_VERSION = 2
 
 
 def _changed_parts(agent, entry: dict) -> list[str]:
     """Which files changed since the approval, as G1 item 6 spells them:
-    `manifest`, `instructions`, `skills/NAME`."""
+    `manifest`, `instructions`, `skills/NAME`; format 2 adds `settings` and
+    `ignore`."""
     then = entry.get("parts") if isinstance(entry.get("parts"), dict) else {}
     now = agent.parts or {}
-    out = [w for w in ("manifest", "instructions") if then.get(w) != now.get(w)]
+    import appagents
+    out = [w for w in appagents.PARTS if (then.get(w) or "") != (now.get(w) or "")]
     old = then.get("skills") if isinstance(then.get("skills"), dict) else {}
     new = now.get("skills") if isinstance(now.get("skills"), dict) else {}
     out += [f"skills/{n}" for n in sorted(set(old) | set(new)) if old.get(n) != new.get(n)]
     return out
 
 
-def _backend(manifest: dict | None, program: str, level: str) -> dict:
+def _backend(manifest: dict | None, program: str, level: str, rules=()) -> dict:
     """The backend part of a listed agent: each rule's answer for the person
-    and for callers, and whether the effective program can run it."""
+    and for callers, and whether the effective program can run it, `rules`
+    (the names of its settings file's) held included."""
     import appagents
     if not isinstance(manifest, dict):
         return {"program": program, "ok": False, "focused": False, "person": {}, "callers": {},
@@ -4033,7 +4200,8 @@ def _backend(manifest: dict | None, program: str, level: str) -> dict:
     # A focused program answers the person only: its card says so, and that
     # is no reason it cannot run.
     focused = appagents.is_focused(program)
-    why = kernel or person or ("" if focused else callers)
+    why = kernel or person or appagents.rules_refusal(program, rules) \
+        or ("" if focused else callers)
     return {"program": program, "ok": not why, "focused": focused,
             "person": rows["person"], "callers": rows["callers"], "why": why}
 
@@ -4050,10 +4218,44 @@ def _with_clash(agent, voice_ids) -> list[str]:
     return problems
 
 
-def _app_report(cfg: "Config") -> dict:
+def granted_now(entry, manifest: dict) -> tuple[str, str]:
+    """(the program, the level) this approval entry gives the agent, the
+    manifest's own where the person chose none."""
     import appagents
+    e = entry if isinstance(entry, dict) else {}
+    suggest = manifest.get("model") if isinstance(manifest.get("model"), dict) else {}
+    level = _granted_level(e, manifest.get("level")) if entry is not None else manifest.get("level")
+    program = _person_choice(e, "program", suggest.get("program"),
+                             lambda v: bool(_PROGRAM.fullmatch(v)))
+    return program, appagents.level_on(program, level)
+
+
+def held_entry(agent, saved, judged) -> dict | None:
+    """The approval entry as the page is shown it: as far as it counts. Of one
+    that is held, what the person last confirmed; with nothing confirmed, no
+    more than that it is there, at Ask."""
+    import hold
+    if saved is None or judged is None:
+        return saved
+    if judged.ok:
+        return hold.effective(saved, judged)
+    free = {k: saved[k] for k in hold.FREE if k in saved}
+    was = hold.recorded_entry(agent.id)
+    if was is not None:
+        return {**was, **free}
+    return {**{k: saved[k] for k in ("id", "fingerprint", "alsoLoads", "at") if k in saved}, **free,
+            "level": "ask"}
+
+
+def _app_report(cfg: "Config", page: bool = False) -> dict:
+    """`app list --json`. `page`: for the settings page, with what only the
+    person may see (appreport); any other listing leaves that empty."""
+    import appagents
+    import appreport
+    import appsettings
     import crew_links
     import focused
+    import held_report
     view = cfg.app_view()
     apps, held = cfg.app_ids()
     try:
@@ -4065,12 +4267,18 @@ def _app_report(cfg: "Config") -> dict:
     voice_ids = cfg._app_taken(leftover=False)["ids"] - {"main"}
     out = {"version": APP_LIST_VERSION, "folder": str(app_agents_dir()),
            "readable": not view.why, "why": view.why, "ceiling": appagents.CEILING,
+           "shared": appreport.shared(cfg, page), "hold": held_report.top(cfg, page),
            "agents": [], "refused": []}
+    more = appreport.Reporter(cfg, page)
     for agent in view.listing.agents:
         if not _AGENT_ID.fullmatch(agent.id):
             out["refused"].append({"folder": agent.id, "why": (agent.problems or ["refused"])[0]})
             continue
-        entry = view.entries.get(agent.id)
+        saved = view.entries.get(agent.id)
+        judged = cfg.app_hold(agent, saved)
+        # What counts of it: every line below, and what Approve carries over,
+        # is made from this and never from the saved entry as it is.
+        entry = held_entry(agent, saved, judged)
         m = agent.manifest if agent.ok or isinstance(agent.manifest, dict) else None
         spec = cfg._app_spec(agent.id, view)
         stored_fp = entry.get("fingerprint") if isinstance(entry, dict) else None
@@ -4080,6 +4288,9 @@ def _app_report(cfg: "Config") -> dict:
             why = "; ".join(_with_clash(agent, voice_ids)[:4]) or "it cannot be read"
         elif spec is not None:
             state, why, changed = "approved", "", []
+        elif judged is not None and not judged.ok \
+                and not appagents.approval_refusal(agent, approvals):
+            state, why, changed = "approved", judged.why, []
         elif entry is not None and agent.fingerprint and stored_fp \
                 and stored_fp != agent.fingerprint:
             state, changed = "changed", _changed_parts(agent, entry)
@@ -4094,9 +4305,7 @@ def _app_report(cfg: "Config") -> dict:
         if m is not None:
             e = entry if isinstance(entry, dict) else {}
             suggest = m.get("model") if isinstance(m.get("model"), dict) else {}
-            level = _granted_level(e, m.get("level")) if entry is not None else m.get("level")
-            program = _person_choice(e, "program", suggest.get("program"),
-                                     lambda v: bool(_PROGRAM.fullmatch(v)))
+            program, level = granted_now(entry, m)
             suggest = _suggested_for(suggest, program)
             granted = {
                 "level": level, "listen": listen_choice(e, "listen"),
@@ -4112,8 +4321,7 @@ def _app_report(cfg: "Config") -> dict:
                     "notes": m.get("notes", "none"),
                     "reply": json.loads(json.dumps(m.get("reply", {}))),
                     "model": json.loads(json.dumps(suggest))}
-            level = granted["level"] = appagents.level_on(granted["program"], level)
-            backend = _backend(m, granted["program"], level)
+            backend = _backend(m, granted["program"], level, appsettings.rule_parts(agent.page))
         # G1 item 26 part 4: on Claude Code, the sentence the card shows of
         # what it also reads beside the approved files, the digest Approve
         # (or Accept) writes for it, and whether the approval holds it now.
@@ -4123,15 +4331,24 @@ def _app_report(cfg: "Config") -> dict:
             digest = sentence_digest(sentence)      # of this very string (T26 round 1)
             accepted = bool(digest) and _accepted_digest(entry) == digest
             also = {"sentence": sentence, "digest": digest, "accepted": accepted}
+        start_why = ""
+        if spec is not None and also is not None and not also["accepted"]:
+            start_why = also_loads_refusal(spec, view.home)
+        if spec is not None and not start_why:
+            import apprules
+            start_why = apprules.shell_refusal(cfg, spec)
+        words = m or agent.told
         approved_copy = entry.get("approved") if isinstance(entry, dict) else None
+        if approved_copy is None and state == "approved":
+            approved_copy = m
         # What Approve writes into the entry exactly as shown (G1 item 2): the
         # manifest as fingerprinted (the same read), the per-file parts, and
         # the definition fingerprint of each found tool it names.
         out["agents"].append({
             "id": agent.id,
-            "name": m.get("name", "") if m else "",
-            "wakePhrase": m.get("wakePhrase", "") if m else "",
-            "job": m.get("job", "") if m else "",
+            "name": words.get("name", "") if words else "",
+            "wakePhrase": words.get("wakePhrase", "") if words else "",
+            "job": words.get("job", "") if words else "",
             "state": state, "why": why, "changed": changed,
             "fingerprint": agent.fingerprint or "", "approvedFingerprint": stored_fp,
             "asks": asks,
@@ -4144,9 +4361,11 @@ def _app_report(cfg: "Config") -> dict:
             "links": [{"from": ln["from"], "allow": list(ln["allow"]),
                        "askFirst": ln["askFirst"]} for ln in links if ln["to"] == agent.id],
             "backend": backend,
-            # What a focused agent's program said it did, newest last.
-            "did": focused.read(agent.id)[-12:] if backend["focused"] else [],
-            "alsoLoads": also})
+            # What a focused agent's program said it did, newest last. For the
+            # page only: it holds every asker's words, and the person's.
+            "did": focused.read(agent.id)[-12:] if page and backend["focused"] else [],
+            "alsoLoads": also,
+            **more.row(agent, entry, state, why, backend, start_why, saved, judged)})
     return out
 
 
@@ -4198,8 +4417,10 @@ def _bar_set(key: str, value) -> str:
 #: past this is refused before anything is written.
 BAR_SET_MAX = 120 * 1024
 
-APP_USAGE = ("usage: agentvoice app list [--json] | show ID [--json] | check PATH [--json] "
-             "| revoke ID | remove ID | wake-check [--json]")
+APP_USAGE = ("usage: agentvoice app list [--json [--page]] | show ID [--json] | check PATH [--json] "
+             "| draw PATH [--show] "
+             "| change ID < request | confirm < request | held --json [--page] | revoke ID "
+             "| remove ID | wake-check [--json]")
 
 
 def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
@@ -4214,13 +4435,23 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
     verb, rest = (args[0], args[1:]) if args else ("", [])
     as_json = "--json" in rest
     rest = [a for a in rest if a != "--json"]
+    page = verb == "list" and as_json and "--page" in rest
+    if page:
+        # What only the person may see too: the settings page's own poll. An
+        # agent that runs it is asked about, or refused (the hook).
+        rest.remove("--page")
     if verb in ("list", "show"):
         # The one place the key is made (tooldetect.tool_key, 0600): the tab
         # asks this for the fingerprint it will approve.
         import tooldetect
         tooldetect.tool_key()
+    if verb == "held" and as_json and rest in ([], ["--page"]):
+        import held_report
+        print(json.dumps(held_report.top(cfg or Config(), bool(rest)), ensure_ascii=False),
+              file=out)
+        return 0
     if verb == "list" and not rest:
-        report = (cfg or Config()).app_report()
+        report = (cfg or Config()).app_report(page)
         if as_json:
             print(json.dumps(report, ensure_ascii=False), file=out)
             return 0
@@ -4270,10 +4501,18 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
             print(json.dumps(got, ensure_ascii=False), file=out)
         elif got["ok"]:
             print(plain(f"{got['id']}: no problems found (nothing was approved)"), file=out)
+            if got.get("settings"):
+                print("What each setting on its page comes to:", file=out)
+            for s in got.get("settings", ()):
+                print(plain(f"  {s['label']} ({s['key']}): {s['says']}"), file=out)
         else:
             for p in got["problems"]:
                 print(plain(f"{got['id'] or rest[0][:80]}: {p}"), file=out)
+        for w in got.get("warnings", ()) if not as_json else ():
+            print(plain(f"{got['id'] or rest[0][:80]}: worth knowing: {w}"), file=out)
         return 0 if got["ok"] else 1
+    if verb == "draw" and rest:
+        return _draw(rest, err)
     if verb == "revoke" and len(rest) == 1:
         return _revoke(rest[0], out, err, cfg, setter or _bar_set)
     if verb == "remove" and len(rest) == 1:
@@ -4282,6 +4521,19 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
         return _wake_check_cli(cfg or Config(), as_json, out, err)
     print(APP_USAGE, file=err)
     return 2
+
+
+def _draw(rest: list[str], err) -> int:
+    """`app draw PATH`: a draft's page, drawn by the previews of the checkout
+    (bench/preview/draft.py) in a scratch folder. It approves and saves nothing."""
+    import agentvoice_skill
+    import subprocess
+    root = agentvoice_skill.source_root()
+    script = root / "bench" / "preview" / "draft.py" if root else None
+    if script is None or not script.is_file():
+        print("the drawing tool (bench/preview/draft.py) is not in this install", file=err)
+        return 1
+    return subprocess.run([sys.executable, "-B", str(script), *rest], check=False).returncode
 
 
 # --- the measured wake-phrase check (G1 amendment 4) -----------------------------------
@@ -4510,7 +4762,9 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
     """`app check PATH`: the manifest folder at PATH (or the folder of the
     manifest.json named), read and checked as the daemon would read it,
     against the voice agents and the application agents there are; nothing
-    approved, nothing written. {"ok", "id", "problems"}."""
+    approved, nothing written. {"ok", "id", "problems", "warnings", "settings"}:
+    a warning is worth knowing and refuses nothing; `settings` is what each
+    setting comes to on the program the manifest suggests."""
     import appagents
     try:
         p = Path(where).expanduser()
@@ -4536,24 +4790,93 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
     finally:
         os.close(root_fd)
     problems = list(agent.problems)
+    warnings, settings = [], []
     if agent.ok:
         appagents._claims([agent.id], {agent.id: agent}, (), taken)
         problems = list(agent.problems)
         m = agent.manifest
         here = os.path.realpath(folder)
-        for other in cfg.app_view().listing.valid():
+        installed = cfg.app_view().listing.valid()
+        replaces = ""
+        if any(a.id == m["id"] and not a.ok and os.path.realpath(a.folder) != here
+               for a in cfg.app_view().listing.agents):
+            replaces = (f"there is an application agent {m['id']} already, which can't be used as it is; "
+                        "this one would take its place")
+        for other in installed:
             if os.path.realpath(other.folder) == here:
                 continue
             om = other.manifest
             if om["id"] == m["id"]:
-                problems.append(f"the id {m['id']} is taken by the application agent {other.id}")
+                # A draft of one that is installed takes its place, so what that
+                # one holds is free to it. Another agent under its id is refused.
+                if om["name"] != m["name"] and om["wakePhrase"] != m["wakePhrase"]:
+                    problems.append(f"the id {m['id']} is taken by the application agent {other.id}: another agent "
+                                    "needs an id of its own, and a new version of that one keeps its name or its wake phrase")
+                else:
+                    replaces = f"{m['id']} is installed already; this was checked as the version that replaces it"
+                continue
             if appagents._fold(om["wakePhrase"]) == appagents._fold(m["wakePhrase"]):
                 problems.append(f"its wake phrase is the application agent {other.id}'s")
             if appagents._fold(om["job"]) == appagents._fold(m["job"]):
                 problems.append(f"the same job as {other.id}")
         if home is None and home_why:
             problems.append(home_why)
-    return {"ok": not problems, "id": agent.id[:48], "problems": problems}
+        warnings = list(agent.warnings) + ([replaces] if replaces else [])
+        if agent.format == appagents.FORMAT_2:
+            warnings += [f"nothing names {n[:64]}, so it is never read"
+                         for n in appagents.unnamed_files(folder, m)]
+            have = {a.id for a in cfg.app_view().listing.agents}
+            warnings += [f"asks names {a}, which is not installed" for a in m.get("asks", [])
+                         if a not in have]
+            approvals = cfg._values.get("appAgentApprovals", [])
+            warnings += [f"asks names {a.id}, which waits to be approved: until it is, nothing can ask it"
+                         for a in installed if a.id in m.get("asks", [])
+                         and not appagents.is_approved(a, approvals)]
+            warnings += _worth_knowing(agent, installed)
+            if agent.page is not None:
+                import appindex
+                import appsettings
+                warnings += appsettings.places_worth_saying(agent.page, m["tools"], appindex.SKIP)
+                answer = {r: appagents.rule_answer(m["model"]["program"], r)
+                          for r in appagents.SETTING_RULES}
+                settings = appsettings.explain(agent.page, lambda r: "" if answer[r]
+                                               == appagents.ENFORCED else answer[r][len(appagents.REFUSED):])
+                warnings += [f"on {m['model']['program']}, the program it suggests, it would not start: "
+                             f"{s['label']} is {s['says']}" for s in settings
+                             if s["how"] == "rule" and "NOT held" in s["says"]]
+    return {"ok": not problems, "id": agent.id[:48], "problems": problems, "warnings": warnings,
+            "settings": settings}
+
+
+#: Tools of Claude Code's that no format 2 agent is handed, and what to use.
+_NOT_HANDED = re.compile(r"\b(Glob|Grep)\b")
+
+
+def _worth_knowing(agent, installed) -> list[str]:
+    """What the check says of a format 2 agent that is no mistake in any one
+    file: each names what to do about it."""
+    m, out = agent.manifest, []
+    if "index" in m["tools"]:
+        others = [a.manifest["name"] for a in installed
+                  if a.id != m["id"] and "index" in a.manifest["tools"]]
+        if others:
+            out.append(f"{others[0]} has the index tool too. For now only one agent may have it: with two, "
+                       "each finds only what both may see. Take index out, and ask "
+                       f"{others[0]} for places through asks")
+    elif "read" in m["tools"]:
+        out.append("it has read without index: it opens files it is given the path of, and finds none by itself")
+    said = _NOT_HANDED.search(agent.instructions or "")
+    if said:
+        out.append(f"its instructions name {said[0]}, which it is not given: to look for files it has "
+                   "index_search and folder_list, from the index tool")
+    if m.get("excludedPaths") is None and ({"read", "index"} & set(m["tools"])
+                                           or "file" in (m.get("watches") or {}).get("kinds", ())):
+        out.append('it has no excludedPaths, so the built-in list of keys, passwords and private files is not '
+                   'refused to it. "excludedPaths": {} puts that list on')
+    if "window" in (m.get("watches") or {}).get("kinds", ()) and "says_" not in (agent.instructions or ""):
+        out.append("it may watch windows, and its instructions never say to give watch_add the words to look for "
+                   "(says_finished, says_answer, says_error): without them a window only tells when it closes")
+    return out
 
 
 #: How long `app revoke` waits for another revoke to finish before it
@@ -4745,12 +5068,35 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
         root_fd, agent_fd, trash_fd, why = _trash_target(agent_id)
         if why:
             return refuse(why)
+        import appsettings
+        if root_fd is None and not appsettings.entries_for(cfg, agent_id) \
+                and os.path.lexists(appsettings.root() / agent_id):
+            # Only its choices are left, of a Remove that could not finish or a
+            # folder deleted by hand.
+            # Whatever a revoke cut short left goes too, or it is run again.
+            # The links are looked at again last: the Crew map writes without
+            # this lock.
+            left = (_still_there(agent_id) or _unshare(agent_id, 5.0) or _still_there(agent_id)
+                    or appsettings.trash(agent_id))
+            if left:
+                return refuse(left)
+            print(f"{agent_id} was gone; what you had chosen for it is now in the trash too",
+                  file=out)
+            return 0
         try:
             opened = os.fstat(agent_fd) if agent_fd is not None else None
             code = _revoke_locked(agent_id, out, err, cfg, setter, lambda w: (
                 print(f"agentvoice: nothing was revoked or removed: {w}", file=err) or 1))
             if code != 0:
                 return code
+            # What the person chose for it first: if that cannot be moved, the
+            # manifest stays, so this can be run again, and no later agent of
+            # the id starts from what is left.
+            left = appsettings.trash(agent_id)
+            if left:
+                print(f"agentvoice: {agent_id} was revoked, but not removed: {left}; run "
+                      f"`agentvoice app remove {agent_id}` again", file=err)
+                return 1
             if root_fd is None:
                 print(f"{agent_id} had no folder to move", file=out)
                 return 0
@@ -4812,8 +5158,9 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
         return refuse(f"{agent_id} is a reserved id, never an application agent's")
     if any(s["id"] == agent_id for s in cfg._agents()[2]):
         return refuse(f"{agent_id} is a voice agent; remove it on Agents → Advanced")
-    approvals = cfg["appAgentApprovals"]
-    links_raw, quarantine_raw = cfg["crewLinks"], cfg["crewQuarantine"]
+    # As saved: these are written back, held changes and all.
+    approvals = cfg.saved("appAgentApprovals")
+    links_raw, quarantine_raw = cfg.saved("crewLinks"), cfg.saved("crewQuarantine")
     if not isinstance(approvals, list):
         return refuse("appAgentApprovals is not a list; fix it on the Application Agents tab")
     if not isinstance(links_raw, list):
@@ -4859,8 +5206,8 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
         now = Config()
         if not now.settings_readable():
             return _refuse_partial(err, i, writes, "the settings can't be read now")
-        current = (_canon(now["appAgentApprovals"]), _canon(now["crewLinks"]),
-                   _canon(now["crewQuarantine"]))
+        current = tuple(_canon(now.saved(k)) for k in ("appAgentApprovals", "crewLinks",
+                                                       "crewQuarantine"))
         if current != expect:
             return _refuse_partial(err, i, writes,
                                   "the crew links or the approvals changed outside Settings "
@@ -4875,6 +5222,21 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
             (expect[0], written, expect[2])
     dropped = len(links_raw) - len(new_links)
     approved = len(approvals) - len(new_approvals)
+    stopped = ""
+    if folder != "absent" or approved:
+        # Its choices stay, for an approval later; nothing goes on watching.
+        import appsettings
+        stopped = appsettings.stop_all(agent_id)
+        if stopped:
+            print(f"agentvoice: {agent_id}: {stopped}. Its approval is gone, so none of them "
+                  f"reports; run `agentvoice app revoke {agent_id}` again", file=err)
+    import hold
+    forgot = hold.forget(agent_id)
+    if forgot or hold.recorded_entry(agent_id) is not None:
+        # Its entry is gone, but putting it back would count: not revoked.
+        print(f"agentvoice: {agent_id}: {forgot or 'it is still on the record of what you confirmed'}; "
+              f"run `agentvoice app revoke {agent_id}` again", file=err)
+        return 1
     # Off every note shared with it, whether or not it had an approval, a
     # link or a folder. Not possible: what was revoked stays so, it is said,
     # and _leftover_ids refuses the id until it is.
@@ -4882,7 +5244,7 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
     if unshared:
         print(f"agentvoice: {agent_id} is still on the lists of notes shared with it: {unshared}; "
               f"run `agentvoice app revoke {agent_id}` again", file=err)
-    if not writes and unshared:
+    if not writes and (unshared or stopped):
         return 1
     # The Crew map and the tab write without this lock, so one may have
     # saved between the last reading and a write: read once more, and never
@@ -4919,14 +5281,19 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
           f"{dropped} link{'' if dropped == 1 else 's'} removed"
           + (f", its notes folder moved to the trash as {APP_TRASH}/{trashed}" if trashed else ""),
           file=out)
-    return 1 if unshared else 0
+    return 1 if unshared or stopped else 0
 
 
-def _unshare(agent_id: str) -> str:
-    """Take a revoked agent off every note's list of readers; why not, or ""."""
+def _unshare(agent_id: str, wait_s: float | None = None) -> str:
+    """Take a revoked agent off every note's list of readers; why not, or "".
+    `wait_s`: give up on the notes' lock after this long."""
     try:
         import notes
-        notes.forget_agent(agent_id)
+        if wait_s is None:
+            notes.forget_agent(agent_id)
+        else:
+            with notes._locked_within(wait_s):
+                notes._forget_locked(agent_id)
         return ""
     except Exception as e:          # noqa: BLE001 -- the revoke stands either way
         return str(e) or type(e).__name__
@@ -4939,7 +5306,7 @@ def _still_there(agent_id: str) -> str:
     now = Config()
     if not now.settings_readable():
         return "the settings can't be read now, so whether it is gone cannot be told"
-    approvals, links = now["appAgentApprovals"], now["crewLinks"]
+    approvals, links = now.saved("appAgentApprovals"), now.saved("crewLinks")
     if not isinstance(approvals, list) or not isinstance(links, list):
         return "the approvals or the crew links are not lists now"
     left = []
@@ -5187,15 +5554,22 @@ _SYNTH_LOCK = threading.Lock()
 #: "dot" makes both ryan voices garble the rest of the sentence, and espeak
 #: says it for every "runtime.py" and "example.com": 5 sentences in 5 came
 #: back as nonsense, none with the lighter stress (bench/FINDINGS.md). Other
-#: words with the same vowel are fine. Each pair is the same length.
+#: words with the same vowel are fine. Each pair is the same length, except
+#: the glide mark (ʲ) that espeak writes between two vowels, which ryan-high
+#: garbles the rest of the sentence at ("Theo", "video", "real", "see all"):
+#: 12 sentences in 27 that had it garbled, none in 25 with it removed. It is
+#: removed outright, so it alone may be replaced by nothing. Only ryan-high:
+#: ryan-medium and ryan-low were not garbled by it and keep it.
+#: A voice matching more than one key gets the pairs of all of them.
 MISSPOKEN = {
     "en_US-ryan-": (("d\u02c8\u0251\u02d0t", "d\u02cc\u0251\u02d0t"),),
+    "en_US-ryan-high": (("\u02b2", ""),),
 }
 
 
 def respell_phonemes(voice, stem: str) -> None:
     """Make a loaded Piper voice avoid the sounds MISSPOKEN lists for it."""
-    pairs = next((v for k, v in MISSPOKEN.items() if stem.startswith(k)), ())
+    pairs = [p for k, v in MISSPOKEN.items() if stem.startswith(k) for p in v]
     if not pairs:
         return
     phonemize = voice.phonemize
@@ -5206,9 +5580,13 @@ def respell_phonemes(voice, stem: str) -> None:
             sentence = list(sentence)
             for old, new in pairs:
                 n = len(old)
-                for i in range(len(sentence) - n + 1):
+                i = 0
+                while i <= len(sentence) - n:
                     if sentence[i:i + n] == list(old):
                         sentence[i:i + n] = list(new)
+                        if not new:      # removed: the next one is now at i
+                            continue
+                    i += 1
             out.append(sentence)
         return out
     voice.phonemize = fixed

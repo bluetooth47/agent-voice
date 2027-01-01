@@ -21,7 +21,7 @@ from adapters.gemini import Gemini
 from test_app_running import approve, put, world  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 #: Where a recorded turn for a row would live: <who>-<rule>.json.
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "app-agents" / "gemini"
 FP = "0123456789abcdef0123456789abcdef"

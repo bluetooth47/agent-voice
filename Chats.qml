@@ -539,6 +539,7 @@ Item {
   property string sendState: ""
   property string sendNote: ""
   property string pendingText: ""
+  property string pendingId: ""
   property string pendingTo: ""
   property int pendingBase: -1
   // After a new chat's first message: whose new chat to open once saved.
@@ -662,15 +663,18 @@ Item {
     view.sendNote = ""
     view.pendingText = t
     view.pendingTo = view.to
+    var id = ""
+    for (var i = 0; i < 16; i++) id += "0123456789abcdef"[Math.floor(Math.random() * 16)]
+    view.pendingId = id
+    var command = ["agentvoice", "type", view.to, "--line", "--id", id]
     if (view.newOpen) {
       view.newFor = view.to
       view.newBefore = view.currentOf(view.to)
-      sender.queue([["agentvoice", "chats", "new", view.to],
-                    ["agentvoice", "type", view.to, "--line"]])
+      sender.queue([["agentvoice", "chats", "new", view.to], command])
     } else if (view.savedChatOpen) {
-      sender.queue([["agentvoice", "type", view.to, "--line", "--chat", view.chat.id]])
+      sender.queue([command.concat(["--chat", view.chat.id])])
     } else {
-      sender.queue([["agentvoice", "type", view.to, "--line"]])
+      sender.queue([command])
     }
   }
   function sent() {
@@ -682,6 +686,15 @@ Item {
     var kept = Object.assign({}, view.drafts)
     kept[view.selected] = ""
     view.drafts = kept
+    view.typingRefused()
+  }
+  function typingRefused() {
+    var r = view.s.typedRefused
+    if (view.sendState !== "sent" || !r || view.pendingId === "" || r.id !== view.pendingId
+        || typeof r.text !== "string" || r.text === "") return
+    var draft = composerField.draft()
+    composerField.setDraft(view.pendingText + (draft === "" ? "" : "\n" + draft))
+    view.sendFailed(r.text)
   }
   function sendFailed(why) {
     view.sendState = "failed"
@@ -701,6 +714,7 @@ Item {
   // Exchanges, not rows: a receipt arriving is not the reply (M4a).
   Connections {
     target: view.s
+    function onTypedRefusedChanged() { view.typingRefused() }
     function onHistoryExchangesChanged() { if (view.sessionOpen) view.replyArrived(view.s.historyExchanges) }
   }
   // A new chat is saved when its first turn ends: open it then.

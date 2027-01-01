@@ -152,6 +152,9 @@ VIA_PIECE = {"EndpointEditor": ("endpointUrl", "endpointModel", "endpointIsAgent
 # through AgentFolders' saveAgents. The popup's voice picker is the
 # documented exception (module docstring); its level picker went in M3.
 OUTSIDE_WRITERS: dict[tuple[str, str], set[str]] = {
+    # Approve on the Application agents page, said to be one; its one caller is
+    # held by test_only_an_approve_is_said_to_be_one.
+    ("Settings.qml", "function putApproval"): {"appAgentApprovals"},
     ("Settings.qml", "function assignVoice"): {"voice", "voiceAgents", "field:voice"},
     # One field of one agent's entry, for the tab that names the field
     # (_field_writers reads the field at each call).
@@ -208,6 +211,9 @@ DEFAULTS_ONLY = {"agentEfforts", "agentModels", "mainTools", "permissions",
                  # and their listening and model choices, a list written on
                  # the Application Agents page.
                  "appAgentApprovals",
+                 # Places no agent may touch: a list written on Communal →
+                 # Rules & defaults.
+                 "neverTouch",
                  # Crew map teams (G1 item 21): named agent groups, a list
                  # written on the Crew map page.
                  "crewTeams"}
@@ -489,7 +495,8 @@ def test_app_agents_and_teams_settings_have_all_three_places():
     import runtime
     manifest = json.loads((ROOT / "manifest.json").read_text())["barWidget"]
     for key, page in (("appAgentApprovals", "ApplicationAgentsPage.qml"),
-                      ("crewTeams", "CrewMapPage.qml")):
+                      ("crewTeams", "CrewMapPage.qml"),
+                      ("neverTouch", "CommunalPage.qml")):
         assert manifest["defaults"][key] == []
         assert runtime.DEFAULTS[key] == []
         assert _key_writers(key) == [page]

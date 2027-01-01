@@ -747,6 +747,9 @@ def test_the_hook_blocks_when_it_cannot_answer():
 def test_the_server_speaks_mcp_over_stdio(tmp_path):
     env = {**os.environ, "XDG_DATA_HOME": str(tmp_path / "xdg"),
            "XDG_CONFIG_HOME": str(tmp_path / "cfg"), "XDG_RUNTIME_DIR": str(tmp_path / "run")}
+    # A process of its own, where nothing counts until it is confirmed (hold.py).
+    import holdhelp
+    holdhelp.confirm_in(env)
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
              "params": {"protocolVersion": "2025-06-18"}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -1130,9 +1133,10 @@ def test_the_card_shows_the_words_about_to_be_written(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
     import cardhelp
     import cards
-    t = cardhelp.peek(cards.LOCAL_DESK, seen, verdict=None)
+    # Recorded in the asking thread as the card goes up (reports/gate-test.md):
+    # a second thread could be given the processor after its 0.2 s had run out.
+    cardhelp.answer_when_up(cards.LOCAL_DESK, None, seen=seen)
     hook.decide(P + "notes_append", {"scope": "communal", "name": "n", "text": "Buy milk."})
-    t.join(3)
     assert seen.get("summary") == "Buy milk."
     assert "“n” in the communal notes" in seen.get("note", "")
 
@@ -1240,3 +1244,35 @@ def test_a_fifo_at_the_audit_lock_never_stalls_a_save(data):
     paths.private_dir(data)
     os.mkfifo(data / ".audit.lock")
     assert audit.record("note_write", frm="sora", to="communal", note="n") is False
+
+
+@pytest.mark.parametrize("tool", ["notes_write", "notes_append"])
+def test_pending_shows_the_full_note_and_the_timeout_says_how_to_retry(monkeypatch, capsys, tool):
+    import cards
+
+    _at(monkeypatch, "ask")
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
+    text = ("A line with <literal> text.\n" * notes.NOTE_MAX)[:notes.NOTE_MAX - 3] + "END"
+    desk = cards.Desk()
+    shown = []
+
+    def ask(fields):
+        def pending():
+            for verified in (True, False):
+                monkeypatch.setattr(cards, "_request", lambda req: (True, desk.show(req["id"], verified)))
+                cards.main(["show", desk.pending()[0]["id"]])
+                shown.append(json.loads(capsys.readouterr().out.splitlines()[-1]))
+        desk.post(fields, on_posted=pending)
+        return None
+
+    monkeypatch.setattr(hook, "ask_card", ask)
+    desk.summon = lambda cid: None
+    # A frozen clock until the card is posted, then let it expire at once.
+    ticks = iter([0, 100])
+    desk.clock = lambda: next(ticks, 100)
+    decision, why = hook.decide(P + tool, {"scope": "mine", "name": "n", "text": text})
+    assert decision == "deny"
+    assert shown[0]["summary"] == text and shown[0]["truncated"] == 0
+    assert shown[1]["summary"].startswith(text[:400] + "…")
+    assert shown[1]["truncated"] == len(text) - 400 and "nonce" not in shown[1]
+    assert "Nothing was changed" in why and "asking again" in why.lower()

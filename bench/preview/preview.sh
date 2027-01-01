@@ -123,7 +123,9 @@ for f in CHANGELOG.md LICENSE README.md; do [ -f "$repo/$f" ] && cp "$repo/$f" "
 for f in "$tmp"/plugin/*.qml; do
   n=$(basename "$f" .qml); echo "$n 1.0 $n.qml"
 done > "$tmp/plugin/qmldir"
-sed -i 's/WlrKeyboardFocus\.Exclusive/WlrKeyboardFocus.None/g' \
+# (In a window of its own, headless.sh's HEADLESS_WINDOW, there is nobody else's
+# keyboard to take, and typing in it has to work.)
+[ "${HEADLESS_WINDOW:-}" = 1 ] || sed -i 's/WlrKeyboardFocus\.Exclusive/WlrKeyboardFocus.None/g' \
   $(find "$tmp/plugin" "$tmp/Ui" -name '*.qml')
 if [ -n "$screen" ]; then
   read -r smw smh < <(hyprctl monitors -j | jq -r '.[] | select(.focused)
@@ -154,7 +156,7 @@ fi
 real_omarchy=$(command -v omarchy || true)
 : > "$out.writes"
 # A card left by an earlier run is not this run's question (M7).
-rm -f "$out.card" "$out.permit" "$out.talk"
+rm -f "$out.card" "$out.permitted" "$out.permit" "$out.talk" "$out.changes"
 : > "$out.chats"
 config_env=()
 apply=""
@@ -232,8 +234,9 @@ exit 0
 STUB
 chmod +x "$tmp/bin/omarchy-shell"
 # Other settings' Open bindings file and About's Changelog, License and
-# README (M26) open an editor and a pager: logged, never opened.
-for launcher in omarchy-launch-editor omarchy-launch-tui; do
+# README (M26) open an editor and a pager: logged, never
+# opened, and so are a browser and whatever opens a file or a folder.
+for launcher in omarchy-launch-editor omarchy-launch-tui omarchy-launch-browser xdg-open; do
   printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %q "$*" >> %q\nexit 0\n' "$launcher" "$out.writes" \
     > "$tmp/bin/$launcher"
   chmod +x "$tmp/bin/$launcher"
@@ -463,6 +466,8 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
       echo '{"ok": false, "text": "refused, and the question was denied: it was not started by the Omarchy shell"}'
       echo "agentvoice: refused" >&2; exit 1
     fi
+    # A change that was saved (proposal.qml): what the daemon says of it.
+    if [ -f '$out.permitted' ]; then cat '$out.permitted'; exit 0; fi
     echo '{"ok": true, "text": "allowed"}'; exit 0 ;;
   commands)
     # The command table (M24): this checkout's, never the installed build's,
@@ -496,7 +501,31 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
         # that folder is the person's own.
         printf 'agentvoice %s\n' "\$*" >> '$out.writes'
         echo "\${2}d \${3:-}: its approval removed, 0 links removed"; exit 0 ;;
+      confirm)
+        # What the pages announce and confirm: kept in <out>.confirms, taken at
+        # its word. Nothing real is asked.
+        IFS= read -r line || true
+        printf '%s\n' "\$line" >> '$out.confirms'
+        printf '%s\n' "\$line" | python3 '$here/app_stub.py' - '$tmp/apps.json' '$tmp/config/omarchy/shell.json' confirm
+        exit \$? ;;
+      held)
+        python3 '$here/app_stub.py' - '$tmp/apps.json' '$tmp/config/omarchy/shell.json' held; exit \$? ;;
+      change)
+        # An agent's own settings: only ever a file's (PREVIEW_APPS below), with
+        # what the page sent kept in <out>.changes. Nothing real is changed.
+        printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+        IFS= read -r line || true
+        printf '%s\n' "\$line" >> '$out.changes'
+        if [ -z "\${PREVIEW_APPS:-}" ]; then
+          echo '{"ok": false, "code": "off", "why": "This preview has no settings engine."}'; exit 1
+        fi
+        printf '%s\n' "\$line" | python3 '$here/app_stub.py' "\$PREVIEW_APPS" '$tmp/apps.json' '$tmp/config/omarchy/shell.json' change "\${3:-}"
+        exit \$? ;;
     esac
+    # PREVIEW_APPS=FILE[#CASE]: the agents come from a saved report.
+    if [ -n "\${PREVIEW_APPS:-}" ] && [ "\${2:-}" = list ]; then
+      python3 '$here/app_stub.py' "\$PREVIEW_APPS" '$tmp/apps.json' '$tmp/config/omarchy/shell.json' list; exit \$?
+    fi
     env XDG_CONFIG_HOME="\${XDG_CONFIG_HOME:-$real_config}" XDG_DATA_HOME='$tmp/data' $tools_env '$repo/bin/agentvoice' "\$@"; exit \$? ;;
   keys)
     # Other settings → Keys (M26): this checkout's reader over the synthetic

@@ -385,7 +385,7 @@ class TestALockReachesAReplyInProgress:
         body = body[:body.index("\n    def ")]
         assert "self.poll_session()" in body, \
             "a reply cannot notice a lock that only the main loop looks for"
-        loop = body[body.index("for sentence in sentences("):]
+        loop = body[body.index("for piece in sentences(tap(stream)"):]
         assert loop.index("self.poll_session()") < loop.index("self.speak("), \
             "it has to look before it speaks the next sentence, not after"
 

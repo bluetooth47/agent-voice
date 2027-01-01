@@ -1,0 +1,22 @@
+#!/usr/bin/bash
+# In the box there is no systemd. For Agent Voice's own service this answers
+# from its pid file and passes start and stop to inside.py; the rest is refused.
+pid="$XDG_RUNTIME_DIR/agentvoice/pid"
+args=" $* "
+running() { [[ -r $pid ]] && kill -0 "$(<"$pid")" 2>/dev/null; }
+case "$args" in
+  *" agentvoice-index-helper.service "*) exit 0 ;;   # bin/systemd-run leaves no unit behind
+  *" agentvoice "*|*" agentvoice.service "*) ;;
+  *) echo "try: systemctl$args is not available here" >&2; exit 1 ;;
+esac
+case "$args" in
+  *" is-active "*) if running; then [[ $args == *quiet* ]] || echo active; exit 0
+                   else [[ $args == *quiet* ]] || echo inactive; exit 3; fi ;;
+  *" reset-failed "*) exit 0 ;;
+  *" kill "*"USR1"*) running && kill -USR1 "$(<"$pid")" ;;
+  *" start "*|*" stop "*|*" restart "*)
+    [[ $args =~ \ (start|stop|restart)\  ]]
+    printf '%s\n' "${BASH_REMATCH[1]}" > /run/try-box/service.new &&
+      mv -f /run/try-box/service.new /run/try-box/service ;;
+  *) exit 1 ;;
+esac

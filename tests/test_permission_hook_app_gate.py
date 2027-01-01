@@ -19,7 +19,7 @@ What has to hold, each a decision this node builds on (G1 items 9, 10, 11,
 - Claude Code launches an application agent with the hook on every tool,
   at every level, with the caller word in the hook command.
 
-Every manifest is a scratch copy of docs/app-agents/examples, the settings
+Every manifest is a scratch copy of tests/fixtures/app-agents/v1, the settings
 a scratch shell.json, the fingerprint key a fixed test key; cards go to the
 in-process desk conftest installs.
 """
@@ -37,14 +37,17 @@ import pytest
 
 import appagents
 import cardhelp
+import cards
 import permission_hook as hook
 import runtime
 import tooldetect
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
+#: How long a real card waits; `world` shortens it for the tests of silence.
+CARD_TIME = hook.TIMEOUT
 PLUGIN = runtime.PLUGIN_ID
 SID = "97c52faa-f737-43a3-83db-1ef0a1d86245"
 NOTES_LIST = "mcp__agentvoice-crew__notes_list"
@@ -446,17 +449,26 @@ def test_a_revoked_agent_is_denied(world, monkeypatch):
 def test_an_ask_caller_through_a_trusted_agent_gets_a_card(world, monkeypatch, card_desk):
     app(world, monkeypatch, caller="theo", level="trusted")
     theo(world, level="ask")
+    # Nothing here waits for a card to run out, so it has the time a real one
+    # has. With this file's 0.3 s a busy machine could end it before its
+    # answer: a denial that failed the allow below, or passed for the decline.
+    monkeypatch.setattr(hook, "TIMEOUT", CARD_TIME)
     # Its declared change (E2b refuses an undeclared one before any card).
     target = {"file_path": str(world.home / "Documents" / "INDEX.md"), "content": "y"}
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
-    decision, _ = hook.decide("Write", target, SID)
-    t.join(5)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
+    decision, reason = hook.decide("Write", target, SID)
     assert decision == "deny", "a declined card stops it"
+    assert seen.get("answered") == (True, "denied")
+    assert reason == cards.DENIED["reason"], "stopped by the decline, not by silence"
     assert seen.get("tool") == "Write"
     assert seen.get("sessionWide") is False, "no chat grant is offered to a called session"
-    cardhelp.answer_after(card_desk, 0.0, "allow")
-    assert hook.decide("Write", target, SID)[0] == "allow"
+    seen = {}
+    cardhelp.answer_when_up(card_desk, "allow", seen=seen)
+    decision, reason = hook.decide("Write", target, SID)
+    assert decision == "allow", reason
+    assert seen.get("answered") == (True, "allowed")
+    assert len(card_desk.summoned) == 2, "the second write asked again"
 
 
 def test_the_same_write_for_the_person_is_silent(world, monkeypatch, asked):
@@ -644,7 +656,8 @@ def test_every_question_the_servers_put_goes_through_the_gate(world, monkeypatch
     crew_mcp.guarded("notes_list", {"scope": "mine"})
     monkeypatch.setattr(sys, "argv", ["desktop_mcp.py", "claude", "file-agent", "=person", fp])
     desktop_mcp.guarded("list_windows", {})
-    cardhelp.answer_after(card_desk, 0.0, "allow")
+    monkeypatch.setattr(hook, "TIMEOUT", CARD_TIME)
+    cardhelp.answer_when_up(card_desk, "allow")
     assert desktop_mcp.ask_at_the_desktop("screenshot", {"scale": 1}) is True
 
 
@@ -669,6 +682,14 @@ def test_ask_itself_runs_the_gate(world, monkeypatch, card_desk):
 
 
 # --- the orders guard and the typed route ----------------------------------------------
+
+TYPED_OPTION_COMMANDS = (
+    "agentvoice type watcher --literal --line",
+    "agentvoice type watcher --line --literal",
+    "agentvoice type watcher --id 0123456789abcdef",
+    "echo x | agentvoice type --literal",
+)
+
 
 def _orders_card(monkeypatch):
     seen = []
@@ -714,7 +735,7 @@ def test_the_settings_file_is_guarded_where_xdg_puts_it(monkeypatch):
 
 @pytest.mark.parametrize("cmd", [
     "agentvoice type file-agent", "agentvoice  type   theo --line",
-    "echo hi | agentvoice type",
+    "echo hi | agentvoice type", *TYPED_OPTION_COMMANDS,
     "printf 'theo\\nhi' > $XDG_RUNTIME_DIR/agentvoice/typed/1.msg",
     "printf 'theo\\nhi' > ${XDG_RUNTIME_DIR}/agentvoice/typed/1.msg",
     "mv x /run/user/1000/agentvoice/typed/1.msg",
@@ -1084,7 +1105,7 @@ def test_an_edit_while_the_card_is_up_wins_over_its_yes(world, monkeypatch):
 def test_a_failed_caller_lookup_closes_the_gate(world, monkeypatch, how):
     app(world, monkeypatch, caller="theo", level="trusted")
     real = runtime.Config.agent_by_id
-    monkeypatch.setattr(runtime.Config, "caller_refusal", lambda self, word: "")
+    monkeypatch.setattr(runtime.Config, "caller_refusal", lambda self, word, target="": "")
 
     def lookup(self, agent_id):
         if agent_id != "theo":
@@ -1278,6 +1299,7 @@ def test_held_typed_resolved_and_xdg(world, monkeypatch, xdg):
     assert hook.decide("Write", {"file_path": str(t), "content": "theo\nhi"}, SID)[0] == "asked"
     for cmd in ("printf 'theo\\nhi' > $XDG_RUNTIME_DIR/agentvoice/typed/1.msg",
                 "env X=1 agentvoice type theo <<< hi", "agentvoice   type theo",
+                *TYPED_OPTION_COMMANDS,
                 "bash -c 'agentvoice app revoke theo'",
                 "~/.local/bin/agentvoice app revoke theo",
                 "echo theo | xargs agentvoice app revoke",

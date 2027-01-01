@@ -7,6 +7,8 @@
 #
 # HEADLESS_SCREEN=WxH sets the pretend monitor (default 3840x2160, scale 1).
 # HEADLESS_RENDERER=pixman draws in software (default gles2, on the GPU).
+# HEADLESS_WINDOW=1 draws it in one window on the desktop instead, HEADLESS_SCREEN
+# large, and ends when that window is closed. The keyboard works inside it.
 #
 # Nothing in the preview's environment leads to the real session: no Hyprland
 # signature, no session bus, a private XDG_RUNTIME_DIR, and a `hyprctl` that
@@ -26,6 +28,15 @@ options=$(hyprctl -j --batch "getoption decoration:rounding ; getoption general:
 
 # /tmp, not TMPDIR: socket paths must stay under 108 bytes.
 rt=$(mktemp -d /tmp/avhl.XXXXXX)
+output=HEADLESS-1
+sway_env=(WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1)
+if [ "${HEADLESS_WINDOW:-}" = 1 ]; then
+  : "${WAYLAND_DISPLAY:?HEADLESS_WINDOW needs a desktop to open a window on}"
+  output=WL-1
+  desktop=$WAYLAND_DISPLAY
+  [[ $desktop = /* ]] || desktop="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$desktop"
+  sway_env=(WLR_BACKENDS=wayland WAYLAND_DISPLAY="$desktop")
+fi
 sway_pid="" child="" watch=""
 cleanup() {
   [ -n "$watch" ] && kill "$watch" 2>/dev/null || true
@@ -46,7 +57,7 @@ cat > "$rt/bin/hyprctl" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
   "monitors -j"|"-j monitors")
-    echo '[{"name":"HEADLESS-1","x":0,"y":0,"width":${screen%x*},"height":${screen#*x},"scale":1,"transform":0,"focused":true}]' ;;
+    echo '[{"name":"$output","x":0,"y":0,"width":${screen%x*},"height":${screen#*x},"scale":1,"transform":0,"focused":true}]' ;;
   *--batch*getoption*) cat '$rt/options.json' ;;
   "binds -j"|"-j binds") echo '[]' ;;
   *) echo "headless preview: hyprctl \$* refused" >&2; exit 1 ;;
@@ -60,9 +71,9 @@ xwayland disable
 swaybg_command -
 swaynag_command -
 default_border none
-output HEADLESS-1 mode --custom $screen position 0 0 scale 1
+output $output mode --custom $screen position 0 0 scale 1
 CONF
-WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER="${HEADLESS_RENDERER:-gles2}" \
+env "${sway_env[@]}" WLR_RENDERER="${HEADLESS_RENDERER:-gles2}" \
   SWAYSOCK="$rt/sway.sock" sway -c "$rt/sway.conf" > "$rt/sway.log" 2>&1 &
 sway_pid=$!
 socket=""
@@ -81,10 +92,12 @@ fi
 # A process group of its own, so stopping it takes qs and any sleep with it.
 WAYLAND_DISPLAY="$socket" setsid "$here/preview.sh" "$@" &
 child=$!
+window_open() { swaymsg -s "$rt/sway.sock" -t get_outputs -r 2>/dev/null | jq -e 'any(.[]; .active)' >/dev/null 2>&1; }
 # A SIGKILLed wrapper runs no trap (and sway drops a parent-death signal), so
 # something else has to notice and take both down.
 ( trap - EXIT INT TERM HUP
-  while kill -0 $$ 2>/dev/null; do sleep 2; done
+  # Closing its window leaves sway running with no output.
+  while kill -0 $$ 2>/dev/null && { [ $output = HEADLESS-1 ] || window_open; }; do sleep 1; done
   kill -- "-$child" "$sway_pid" 2>/dev/null || true
   rm -rf "$rt" ) >/dev/null 2>&1 &
 watch=$!

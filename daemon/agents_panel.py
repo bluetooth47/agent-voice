@@ -117,6 +117,8 @@ def note(agent: dict, turns: int, running: bool = True) -> str:
     said += f" {turns} voice turn{'s' if turns != 1 else ''} today."
     if agent.get("problem"):
         said += f" {agent['problem']}"
+    if agent.get("waits"):
+        said += " Some of what it may do waits for you: confirm it on Application Agents."
     if not running:
         said += " The voice service is stopped; middle-click its bar icon to start it."
     return said

@@ -89,7 +89,8 @@ Column {
   }
   // Approved now, from the report: the boxes in the sidebar.
   readonly property var appIds: page.appRows.filter(function(r) {
-    return r && r.state === "approved" && page.validId(r.id) && page.appReserved.indexOf(r.id) < 0
+    // Approved, but held until the person confirms a change: as a waiting one.
+    return r && r.state === "approved" && !(r.hold && r.hold.state === "held") && page.validId(r.id) && page.appReserved.indexOf(r.id) < 0
   }).map(function(r) { return r.id })
   // runtime.Config.app_state: every other id an application agent claims, a
   // folder not approved for any reason or an approval entry nobody backs.
@@ -104,12 +105,20 @@ Column {
       for (var j = 0; j < approvals.length; j++) if (approvals[j] && typeof approvals[j] === "object") add(approvals[j].id)
     return out
   }
-  // Focused, not enforced: it answers the person only, so a link carries nothing.
+  // Focused (Antigravity): held to its folders by a closed box and told the
+  // rest, so it answers the person only and a link carries nothing.
+  // Unless the person turned on "Let my agents ask it anyway" for this one.
   function isFocusedApp(id) {
     var r = page.appRowOf(id)
     return r !== null && r.state === "approved" && !!r.backend && r.backend.focused === true
+           && !(r.askAnyway && r.askAnyway.open === true && r.askAnyway.on === true)
   }
+  // Whether that switch can be used at all: Agent Voice's word.
+  function canOpen(id) { var r = page.appRowOf(id); return r !== null && !!r.askAnyway && r.askAnyway.open === true }
   readonly property bool appsKnown: appReport !== null && appReport.readable === true
+  // The ones a link into carries nothing now, so it is drawn dashed: waiting
+  // for approval, or only the person may ask it.
+  readonly property var inertIds: page.heldIds.concat(page.appIds.filter(function(id) { return page.isFocusedApp(id) }))
   function isAppLike(id) { return page.appIds.indexOf(id) >= 0 || page.heldIds.indexOf(id) >= 0 }
   function applicationLine(label) {
     return label + " is an application agent: it can only be asked a question or given a task."
@@ -142,7 +151,8 @@ Column {
   }
   // runtime.collab_choice: missing is "announce", anything else unreadable
   // is "ask".
-  function levelOf(id) {
+  function levelOf(id) { return page.countsAs(id, "collaboration", savedLevelOf(id)) }
+  function savedLevelOf(id) {
     var holder = id === "main" ? page.s.cfg : entryOf(id)
     var key = id === "main" ? "mainCollaboration" : "collaboration"
     if (!holder || holder[key] === undefined) return "announce"
@@ -242,7 +252,46 @@ Column {
   // waiting one, only ask and delegate into an approved one.
   function effectiveOf(from, to) {
     if (!page.readable) return []
-    return allowOn(linkOf(from, to), from, to, page.quarantine, page.appIds, page.heldIds)
+    return allowOn(countingLink(linkOf(from, to)), from, to, page.quarantine.concat(page.heldApart), page.appIds, page.heldIds)
+  }
+  // A link changed outside these pages carries what the person last confirmed
+  // until they answer (daemon/hold.py): FROM>TO -> what that was, in the
+  // report's words, which are these.
+  readonly property var heldLinks: {
+    var out = {}
+    waiting.mine.forEach(function(r) { if (r.kind === "link") out[String(r.id).slice(5)] = String(r.was) })
+    return out
+  }
+  readonly property var heldApart: waiting.mine.filter(function(r) { return r.kind === "quarantine" }).map(function(r) { return r.who })
+  readonly property var abilityWords: ({ ask: "ask", delegate: "give work", message: "message", pass: "pass you on" })
+  // A field of an agent's, as it counts: what the report says it was, in its
+  // words, and the least there is for an agent nobody confirmed. What the
+  // controls show and save stays `saved`.
+  readonly property var fieldWords: ({ collaboration: { "off": "off", "asks you first": "ask", "says so first": "announce", "without asking": "allow" },
+                                       chatSearch: { "none": "off", "its own": "own", "every saved chat": "all" },
+                                       acceptsWork: { "off": false, "on": true } })
+  readonly property var leastOf: ({ collaboration: "off", chatSearch: "off", acceptsWork: false })
+  readonly property var heldFields: {
+    var out = Object.create(null)      // an agent may be called "constructor"
+    waiting.mine.forEach(function(r) {
+      if (r.kind === "agent") out[r.who] = ""
+      else if (page.fieldWords[r.kind] !== undefined) out[r.who + ":" + r.kind] = String(r.was)
+    })
+    return out
+  }
+  function countsAs(id, field, saved) {
+    if (page.heldFields[id] !== undefined) return page.leastOf[field]
+    var was = page.heldFields[id + ":" + field]
+    if (was === undefined) return saved
+    var word = page.fieldWords[field][was]
+    return word === undefined ? page.leastOf[field] : word
+  }
+  function countingLink(l) {
+    var was = l ? page.heldLinks[l.from + ">" + l.to] : undefined
+    if (was === undefined) return l
+    var words = was.split(", ")
+    return Object.assign({}, l, { allow: l.allow.filter(function(a) { return words.indexOf(page.abilityWords[a]) >= 0 }),
+                                  askFirst: l.askFirst || words.indexOf("asking you first") >= 0 })
   }
   // The same rule on lists handed in, so what is drawn can be worked out from
   // the saved lists alone (drawPlan below).
@@ -485,22 +534,32 @@ Column {
     if (q.indexOf(from) >= 0) return head + "nothing, " + labelOf(from) + " is quarantined"
     if (isAppLike(from)) return head + "nothing, " + labelOf(from) + " is an application agent and starts nothing"
     if (page.heldIds.indexOf(to) >= 0) return head + "nothing, " + labelOf(to) + " is waiting for approval on the Application Agents tab"
-    if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " is focused, not enforced, so only you can use it"
+    if (page.heldApart.indexOf(from) >= 0) return head + "nothing, " + labelOf(from) + " stays in quarantine until you confirm it was let out"
+    var waits = page.heldLinks[from + ">" + to] !== undefined ? " · the rest of this link waits for you to confirm it" : ""
+    l = countingLink(l)
+    if (waits !== "" && !l.allow.length) return head + "nothing until you confirm it: it was changed outside this page"
+    if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " may be asked only by you" + (page.canOpen(to) ? ": “Let my agents ask it anyway” is off" : "")
+    q = q.concat(page.heldApart)
     var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
+    // Questions only, said here as in who it reaches.
+    var other = contextOf(to), asksOnly = other !== null && !page.countsAs(to, "acceptsWork", other.acceptsWork)
+    if (asksOnly) got = got.filter(function(x) { return x !== "delegate" && x !== "pass" })
+    if (!got.length) return head + "nothing, " + labelOf(to) + " takes questions only"
     var level = levelOf(from)
     var who = labelOf(from) + "'s level"
     if (level === "off") return head + "nothing, " + labelOf(from) + "'s collaboration is off"
     var bits = [got.join(", ")]
     if (q.indexOf(to) >= 0) bits.push(labelOf(to) + " is quarantined: the brief alone")
     if (page.appIds.indexOf(to) >= 0 && l.allow.length > got.length) bits.push("only ask and delegate go into an application agent")
+    if (asksOnly) bits.push(labelOf(to) + " takes questions only")
     if (isOff(to)) bits.push(labelOf(to) + " is switched off")
     if (l.askFirst)
       bits.push("asks you first (link" + (trustOf(from) === "trusted" ? "; advisory, " + labelOf(from) + " is Trusted" : "") + ")")
     bits.push(level === "ask" ? "asks you first (" + who + ")"
               : level === "announce" ? "announces (" + who + ")"
               : "goes quietly (" + who + ")")
-    return head + bits.join(" · ")
+    return head + bits.join(" · ") + waits
   }
   function effectiveLine(from, to) { return effectiveLineOn(from, to, page.links, page.quarantine) }
 
@@ -912,7 +971,11 @@ Column {
   // what is saved.
   readonly property var savedLinks: page.readLinks.links || []
   readonly property var savedQuarantine: page.readQuarantine.ids || []
-  readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids)
+  // Drawn as what counts: a link that waits is dashed like any that carries
+  // nothing now, and one let out of quarantine outside these pages is still in.
+  readonly property var countingLinks: page.savedLinks.map(countingLink)
+  readonly property var countingQuarantine: page.savedQuarantine.concat(page.heldApart)
+  readonly property var plan: drawPlan(page.countingLinks, page.countingQuarantine, page.teams, page.appIds, page.inertIds, page.ids)
   readonly property var spotlight: focusOn(page.plan, page.selected)
   Connections {
     target: page.s.store
@@ -1415,18 +1478,19 @@ Column {
     if (!page.readable || page.isQuarantined(a.agentId)) return "nothing"
     if (programs.collabPrograms.indexOf(a.program) < 0) return "cannot"
     var words = { off: "off", ask: "ask me first", announce: "announce", allow: "quietly" }
-    return words.hasOwnProperty(a.collaboration) ? words[a.collaboration] : words.ask
+    var now = page.countsAs(a.agentId, "collaboration", a.collaboration)
+    return words.hasOwnProperty(now) ? words[now] : words.ask
   }
   // The same, said: the level is what it may hand on, so one that is switched
   // off, or whose program can only be asked, says that instead.
   function handsWords(a) {
     if (isOff(a.agentId)) return "switched off"
     var h = handsOn(a)
-    return h !== "cannot" ? h : a.program === "" ? "no program" : a.acceptsWork ? "takes work" : "answers only"
+    return h !== "cannot" ? h : a.program === "" ? "no program" : page.countsAs(a.agentId, "acceptsWork", a.acceptsWork) ? "takes work" : "answers only"
   }
   function takesWork(a) {
     if (!page.readable) return "nothing"
-    return a.program === "" ? "" : a.acceptsWork ? "work" : "questions only"
+    return a.program === "" ? "" : page.countsAs(a.agentId, "acceptsWork", a.acceptsWork) ? "work" : "questions only"
   }
   // Every voice agent as it is now, for who can reach whom.
   Instantiator {
@@ -1453,7 +1517,7 @@ Column {
   function carriedNow(to, allow) {
     if (isFocusedApp(to) || isOff(to)) return []
     var a = contextOf(to)
-    return a === null || a.acceptsWork ? allow : allow.filter(function(x) { return x !== "delegate" && x !== "pass" })
+    return a === null || page.countsAs(to, "acceptsWork", a.acceptsWork) ? allow : allow.filter(function(x) { return x !== "delegate" && x !== "pass" })
   }
   function reachNow(id) {
     if (startsNothing(id)) return []
@@ -1468,7 +1532,8 @@ Column {
   function searches(a) {
     if (!page.readable || page.isQuarantined(a.agentId) || programs.chatsPrograms.indexOf(a.program) < 0) return "none"
     var words = { off: "off", own: "its own and shared", all: "every chat" }
-    return words.hasOwnProperty(a.chatSearch) ? words[a.chatSearch] : words.off
+    var now = page.countsAs(a.agentId, "chatSearch", a.chatSearch)
+    return words.hasOwnProperty(now) ? words[now] : words.off
   }
   // The agent's card stands beside the map where there is room for both,
   // and under it where there is not.
@@ -1638,6 +1703,11 @@ Column {
     subtitle: "Who may reach whom, and how each agent works with the others. Agents reach each other only along a link here; a pass you start yourself needs none."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
+  }
+  HeldLine {
+    id: waiting
+    s: page.s
+    kinds: ["link", "quarantine", "collaboration", "chatSearch", "acceptsWork"]
   }
 
   // --- what needs saying first --------------------------------------------------
@@ -2480,7 +2550,7 @@ Column {
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: page.labelOf(approw.aid) + ", application agent, "
-                                 + (page.isFocusedApp(approw.aid) ? "focused, not enforced, only you can use it, " : "")
+                                 + (page.isFocusedApp(approw.aid) ? "only you can ask it, " : "")
                                  + (approw.from.length ? "linked from " + approw.from.join(", ") : "nobody linked yet")
                 onActiveFocusChanged: if (activeFocus) sideFlick.reveal(approw.index)
                 Keys.onPressed: function(e) {
@@ -2515,7 +2585,7 @@ Column {
                 width: stage.boxW - Style.space(6)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: page.isFocusedApp(approw.aid) ? "focused, only you" : approw.from.length === 0 ? "nobody linked yet" : approw.from.length === 1 ? "from " + approw.from[0] : "from " + approw.from.length + " agents"
+                text: page.isFocusedApp(approw.aid) ? "only you" : approw.from.length === 0 ? "nobody linked yet" : approw.from.length === 1 ? "from " + approw.from[0] : "from " + approw.from.length + " agents"
                 color: page.s.dim
                 font.family: page.s.fontFamily
                 font.pixelSize: Style.font.caption
@@ -2575,7 +2645,7 @@ Column {
     }
     Text {
       width: parent.width
-      visible: page.ids.length < 2
+      visible: page.ids.length + page.appIds.length < 2 && page.selectedLink() === null
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
       text: "There is only one agent, so there is nobody to link it to. Add another on the Agents page."
@@ -2715,6 +2785,7 @@ Column {
         spacing: Style.space(8)
         ActionButton {
           readonly property bool there: linkInspector.from !== "" && page.linkOf(linkInspector.to, linkInspector.from) !== null
+          visible: there || (linkInspector.from !== "" && !page.isAppLike(linkInspector.to))
           text: there ? "Go to " + page.labelOf(linkInspector.to) + " → " + page.labelOf(linkInspector.from) : "Also allow the reverse"
           bordered: true
           focusable: true
@@ -3303,11 +3374,17 @@ Column {
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: page.isFocusedApp(agentInspector.aid)
-              ? "Focused, not enforced: it is told to keep to its job, but nothing makes it. Only you can use it, so a link into it carries nothing. Manage it on the Application Agents tab."
+              ? "Only you can ask it, so a link into it carries nothing."
+                + (page.canOpen(agentInspector.aid) ? " To change that, turn on “Let my agents ask it anyway” under Access on the Application Agents tab." : "")
               : "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
         color: page.s.dim
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
+      }
+      AppHeldLine {
+        s: page.s
+        agent: agentInspector.app ? (page.appRowOf(agentInspector.aid) || ({})) : ({})
+        width: parent.width
       }
       // Linking from the keyboard: the same as drawing a line.
       Flow {
@@ -3451,6 +3528,7 @@ Column {
           onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
           onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
           onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
+          waits: function(field) { return waiting.waits(["field:" + who.agentId + ":" + field]) }
         }
         TextLink {
           text: who.label + "'s other settings ›"

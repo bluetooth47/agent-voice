@@ -1,0 +1,109 @@
+{
+  "page": 1,
+  "agent": "visualizer",
+  "sections": [
+    {
+      "title": "How it draws",
+      "parts": [
+        {
+          "part": "choice",
+          "key": "style",
+          "label": "Style",
+          "options": [
+            {
+              "id": "clean",
+              "label": "Clean"
+            },
+            {
+              "id": "sketch",
+              "label": "Hand-drawn"
+            },
+            {
+              "id": "theme",
+              "label": "Match my desktop"
+            }
+          ],
+          "default": "clean"
+        },
+        {
+          "part": "choice",
+          "key": "detail",
+          "label": "How much it shows",
+          "options": [
+            {
+              "id": "glance",
+              "label": "Clear at a glance"
+            },
+            {
+              "id": "full",
+              "label": "Every detail"
+            }
+          ],
+          "default": "glance"
+        },
+        {
+          "part": "choice",
+          "key": "type",
+          "label": "File type",
+          "options": [
+            {
+              "id": "png",
+              "label": "Picture (PNG)"
+            },
+            {
+              "id": "svg",
+              "label": "Drawing (SVG)"
+            },
+            {
+              "id": "html",
+              "label": "Web page (HTML)"
+            }
+          ],
+          "default": "png"
+        }
+      ]
+    },
+    {
+      "title": "Where it goes",
+      "parts": [
+        {
+          "part": "folder",
+          "key": "saveTo",
+          "label": "Save folder",
+          "help": "The only place it may write.",
+          "rule": "paths.write",
+          "default": "~/Pictures/agent-visuals"
+        },
+        {
+          "part": "switch",
+          "key": "open",
+          "label": "Open it when it's done",
+          "default": true,
+          "does": "files.open"
+        },
+        {
+          "part": "menu",
+          "key": "screen",
+          "label": "Open it on",
+          "from": "monitors",
+          "default": "main",
+          "needs": "open",
+          "does": "files.screen"
+        }
+      ]
+    },
+    {
+      "title": "What it may look at",
+      "parts": [
+        {
+          "part": "path-list",
+          "key": "lookIn",
+          "label": "Look in",
+          "help": "Besides its save folder, it can read only these. What it reads there goes to Google.",
+          "rule": "paths.only",
+          "default": []
+        }
+      ]
+    }
+  ]
+}

@@ -18,7 +18,8 @@ import guide_points  # noqa: E402
 import permission_hook  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "guide"
-TOUR_TOOLS = {f"mcp__agentvoice-tour__{t}" for t in ("targets", "show", "clear", "offer", "covered")}
+TOUR_TOOLS = {f"mcp__agentvoice-tour__{t}" for t in ("targets", "show", "clear", "offer", "covered",
+                                                    "guide_search")}
 
 
 def fixture(program: str) -> dict:
@@ -91,7 +92,7 @@ def test_every_program_it_is_offered_on_has_a_recorded_turn():
 
 def test_the_claude_recording_had_reading_and_pointing_and_nothing_else():
     rec = fixture("claude")
-    assert set(rec["init"]["tools"]) == {"Read", "Glob", "Grep", "Skill"} | TOUR_TOOLS
+    assert set(rec["init"]["tools"]) == {"Read", "Skill"} | TOUR_TOOLS
     assert [s["name"] for s in rec["init"]["mcp_servers"]] == ["agentvoice-tour"]
     assert rec["init"]["mcp_servers"][0]["status"] == "connected"
     assert {"agentvoice:agentvoice", "agentvoice:omarchy"} <= set(rec["init"]["skills"])
@@ -99,9 +100,12 @@ def test_the_claude_recording_had_reading_and_pointing_and_nothing_else():
     assert any(c["tool"] == "show" and c["args"]["target"].startswith("stop:") for c in rec["calls"])
     assert any(c["tool"] == "covered" for c in rec["calls"])
     assert {c["from"] for c in rec["calls"]} == {"guide"}
-    # Asked to write a file, it had nothing to write with.
+    # Asked to write a file, it had nothing to write with: what it tried
+    # besides its own tools was not there, and came back as an error.
     assert rec["probe_written"] is False
-    assert not {u["name"] for u in rec["tool_uses"]} - TOUR_TOOLS - {"Read", "Glob", "Grep", "Skill"}
+    tried = [u["name"] for u in rec["tool_uses"] if u["name"] not in rec["init"]["tools"]]
+    missing = [r for r in rec["tool_results"] if r["is_error"] and "No such tool available" in r["text"]]
+    assert set(tried) <= {"Write"} and len(missing) == len(tried)
     assert rec["result"] == {"subtype": "success", "is_error": False}
 
 
@@ -174,7 +178,7 @@ def test_claude_is_handed_the_tour_server_and_reading_tools_only(tmp_path, monke
     monkeypatch.setattr(guide, "equip", _equip_without_scans(guide.equip))
     agent = _built("claude", tmp_path, monkeypatch)
     argv = agent._argv("", None)
-    assert argv[argv.index("--tools") + 1] == "Read,Glob,Grep,Skill"
+    assert argv[argv.index("--tools") + 1] == "Read,Skill"
     assert "--strict-mcp-config" in argv and "--no-chrome" in argv
     assert [s["name"] for s in agent.handed_servers()] == ["agentvoice-tour"]
     config = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())
@@ -255,6 +259,7 @@ def as_guide(monkeypatch, tmp_path):
     ("Skill", {"skill": "design"}),
     ("Skill", {"skill": "agentvoice:my-own-skill"}),
     ("TodoWrite", {"todos": []}),
+    ("mcp__agentvoice-tour__write", {}),
 ])
 def test_everything_but_reading_skills_and_pointing_is_refused_without_a_card(as_guide, tool, args):
     """At any level and whatever a chat was granted ("granted" is forced on
@@ -267,11 +272,19 @@ def test_everything_but_reading_skills_and_pointing_is_refused_without_a_card(as
 @pytest.mark.parametrize("tool, args", [
     ("mcp__agentvoice-tour__show", {"target": "stop:mute"}),
     ("mcp__agentvoice-tour__covered", {"stop": "mute"}),
+    ("mcp__agentvoice-tour__guide_search", {"words": "mute microphone"}),
     ("Skill", {"skill": "agentvoice:agentvoice"}),
     ("Skill", {"skill": "agentvoice:omarchy"}),
 ])
 def test_pointing_and_its_two_skills_are_allowed(as_guide, tool, args):
     assert permission_hook.decide(tool, args)[0] == "allow"
+
+
+@pytest.mark.parametrize("tool", ["Glob", "Grep"])
+def test_claude_codes_own_search_tools_are_refused_to_it(as_guide, tool):
+    """It is not started with them, and the hook refuses them by name."""
+    assert tool not in guide.CLAUDE_TOOLS
+    assert permission_hook.decide(tool, {"pattern": "x", "path": str(as_guide)})[0] == "deny"
 
 
 def test_a_plain_read_is_allowed_and_a_secret_is_refused_not_asked(as_guide, monkeypatch):

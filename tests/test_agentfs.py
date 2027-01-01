@@ -591,7 +591,6 @@ def test_trusted_reads_freely_but_a_write_to_the_orders_is_asked(hook_as):
 
 
 def test_a_yes_allows_and_a_corrupt_answer_denies(hook_as, monkeypatch):
-    import threading
     hook_as("sora", "ask")
     monkeypatch.setattr(hook, "TIMEOUT", 2.0)
     agentfs.create("theo-x")
@@ -601,17 +600,12 @@ def test_a_yes_allows_and_a_corrupt_answer_denies(hook_as, monkeypatch):
     import cards
     # Asked, and only a yes from the overlay lets it through (phase M7: a
     # yes the daemon could not check is a no).
-    cardhelp.answer_after(cards.LOCAL_DESK, 0.0, "deny")
-    assert hook.decide("Read", {"file_path": other})[0] == "deny"
-    card = {}
-    t = cardhelp.answer_after(cards.LOCAL_DESK, 0.0, None, seen=card)
-
-    def forged():
-        t.join(3)
-        cards.LOCAL_DESK.answer(card["id"], "allow", verified=False)
-    threading.Thread(target=forged, daemon=True).start()
-    assert hook.decide("Read", {"file_path": other})[0] == "deny"
-    cardhelp.answer_after(cards.LOCAL_DESK, 0.0, "allow")
+    cardhelp.answer_when_up(cards.LOCAL_DESK, "deny")
+    assert hook.decide("Read", {"file_path": other}) == ("deny", cards.DENIED["reason"])
+    cardhelp.answer_when_up(cards.LOCAL_DESK, "allow", verified=False)
+    decision, reason = hook.decide("Read", {"file_path": other})
+    assert decision == "deny" and "did not come from the Agent Voice panel" in reason
+    cardhelp.answer_when_up(cards.LOCAL_DESK, "allow")
     assert hook.decide("Read", {"file_path": other})[0] == "allow"
 
 
@@ -790,6 +784,7 @@ def test_an_edit_tool_is_judged_by_its_own_field_and_nothing_odd(hook_as, tool, 
     assert hook.decide(tool, fill)[0] == "deny"
 
 
+@pytest.mark.usefixtures("searches_judged")
 def test_a_tilde_search_root_is_expanded_before_it_is_judged(hook_as, monkeypatch):
     """The pre-search handed "~/x" to rg verbatim; rg and the walk saw no
     such directory, found nothing, and the search was allowed."""
@@ -847,6 +842,7 @@ def test_a_plain_notebook_edit_in_the_project_is_still_silent_at_edits(hook_as):
 
 # --- found by the second review ---------------------------------------------
 
+@pytest.mark.usefixtures("searches_judged")
 def test_a_grep_glob_that_names_an_ignored_credential_asks(hook_as, tmp_path):
     """The listing applied .gitignore, so an ignored .env looked absent --
     but a Grep glob naming it searches it anyway."""
@@ -870,7 +866,7 @@ def test_a_notebook_question_shows_the_notebook_it_writes(monkeypatch, card_desk
     import cardhelp
     seen = {}
     monkeypatch.setattr(hook, "TIMEOUT", 0.2)
-    cardhelp.peek(card_desk, seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook._ask("NotebookEdit", {"file_path": "/tmp/ok.py",
                                "notebook_path": "/tmp/real.ipynb"})
     assert "/tmp/real.ipynb" in seen["summary"] and "/tmp/ok.py" in seen["summary"]

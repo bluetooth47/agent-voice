@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Check application agent manifests against manifest.schema.json.
+"""Check application agent manifests against the schema of their format:
+manifest.schema.json for format 1, manifest-2.schema.json for format 2, whose
+settings file beside it is held to settings.schema.json.
 
 A stand-in until E1b builds `agentvoice app check PATH`: standard library
 only, so it runs on the bare runner. It checks what the schema can say
 (shapes, patterns, the reserved ids, the rules between fields that JSON
 Schema can express) and refuses a key given twice; none of the rules that
 need the machine or the other manifests (folder name, taken ids and wake
-phrases, paths leaving the folder, which paths are too wide: recipe.md,
-"What the check adds beyond the format"). It implements exactly the JSON
+phrases, paths leaving the folder, which paths are too wide:
+`agentvoice app check` does those). It implements exactly the JSON
 Schema keywords the schema uses and refuses a schema that uses any other,
 so a keyword added later cannot be ignored here in silence, and refuses a
 schema file with a key given twice. Every pattern must be anchored (^ at the
@@ -32,6 +34,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = HERE / "manifest.schema.json"
+SCHEMA_2 = HERE / "manifest-2.schema.json"
+SETTINGS = HERE / "settings.schema.json"
 
 #: The keywords this checker understands. Anything else in the schema is an
 #: error, never a keyword skipped.
@@ -95,6 +99,11 @@ def _is_type(value, name: str) -> bool:
     return isinstance(value, _TYPES[name])
 
 
+#: A type as it is said in a sentence.
+TYPE_WORDS = {"integer": "a whole number", "string": "text in quotes", "array": "a list in [ ]",
+              "object": "an object in { }", "boolean": "true or false"}
+
+
 def errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
     """Every way `value` fails `schema`, each with its JSON path."""
     at = where or "(top)"
@@ -119,7 +128,7 @@ def errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
     if "enum" in schema and not any(_same(value, e) for e in schema["enum"]):
         return [f"{at}: must be one of {', '.join(map(str, schema['enum']))}"]
     if "type" in schema and not _is_type(value, schema["type"]):
-        return [f"{at}: must be a {schema['type']}"]
+        return [f"{at}: must be {TYPE_WORDS.get(schema['type'], schema['type'])}"]
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
             out.append(f"{at}: shorter than {schema['minLength']} characters")
@@ -201,15 +210,32 @@ def check(path: Path, schema: dict) -> list[str]:
     return errors(value, schema, schema)
 
 
+def check_folder(path: Path, schemas: dict) -> list[str]:
+    """The manifest at `path` by the format it says it is, and its settings
+    file when it names one. What cannot be read is format 1's to refuse."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        value = None
+    if not isinstance(value, dict) or type(value.get("manifest")) is not int \
+            or value["manifest"] != 2:
+        return check(path, schemas["1"])
+    out = check(path, schemas["2"])
+    if isinstance(value.get("settings"), str) and not out:
+        out = [f"{value['settings']}: {e}"
+               for e in check(path.parent / value["settings"], schemas["settings"])]
+    return out
+
+
 def main(argv: list[str]) -> int:
-    schema = load_schema()
+    schemas = {"1": load_schema(), "2": load_schema(SCHEMA_2), "settings": load_schema(SETTINGS)}
     paths = [Path(a) for a in argv] or sorted(HERE.glob("examples/*/manifest.json"))
     if not paths:
         print("no manifests to check")
         return 1
     failed = 0
     for p in paths:
-        errs = check(p, schema)
+        errs = check_folder(p, schemas)
         full = p.resolve()
         shown = full.relative_to(HERE) if full.is_relative_to(HERE) else p
         if errs:

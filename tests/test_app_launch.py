@@ -47,7 +47,7 @@ from launch_extras import LaunchRefused
 _REAL_POPEN = subprocess.Popen
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
@@ -196,7 +196,10 @@ def test_an_unsupported_backend_never_launches(world, monkeypatch):
     """A rule the manifest needs that the table refuses: nothing starts, and
     the refusal names the rule. (The shipped table refuses none the person's
     file agent needs, so the table is set to refuse `tools`.)"""
+    import hold
+    confirmed = hold.judge              # conftest's: undone with the rest
     monkeypatch.undo()
+    monkeypatch.setattr(hold, "judge", confirmed)
     monkeypatch.setattr(ClaudeCode, "APP_SUPPORT", {
         "person": dict(SUPPORTED["person"], tools="refused: not recorded here"),
         "callers": SUPPORTED["callers"]})
@@ -399,7 +402,7 @@ def _app(world, **attrs):
 
 def _init(**over):
     msg = {"type": "system", "subtype": "init", "claude_code_version": ClaudeCode.APP_RECORDED_CLI,
-           "tools": ["Read", "Glob", "Grep"], "mcp_servers": [], "plugins": [],
+           "tools": ["Read"], "mcp_servers": [], "plugins": [],
            "agents": ["general-purpose"], "skills": [], "output_style": "default",
            "slash_commands": sorted(ClaudeCode.APP_RECORDED_COMMANDS),
            "additional_directories": []}

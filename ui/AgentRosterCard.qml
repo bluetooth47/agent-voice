@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "AgentTint.js" as AgentTint
 
 // One agent in the roster across the top of the Agents page: a state dot, its
 // name and wake phrase, what it is doing, its settings as pills, its On
@@ -22,6 +23,10 @@ Rectangle {
   property string name: ""
   property string wake: ""
   property string status: ""
+  // One dim line under the name, for what the agent is for.
+  property string line: ""
+  // Something of the page's own under the pills.
+  property Component footer: null
   // "idle", "active" or "busy", as StatusCard.
   property string tone: "idle"
   // [{ text, tone, tooltip }]
@@ -30,12 +35,17 @@ Rectangle {
   property string warning: ""
   property bool main: false
   property bool chosen: false
+  // Switched on outside these pages, and not confirmed: what it is until then.
+  property string waits: ""
   property bool on: true
   // The main agent cannot be switched off, so it has no switch.
   property bool switchable: false
   // A narrow roster: the name, the state and the switch.
   property bool compact: false
   property bool slim: false
+  // Chosen by a line along the top and a thin frame, one step up from the page,
+  // not by a fill of the accent: the approved Application Agents page.
+  property bool quiet: false
   // Opaque, under a slim card that can stay put over its neighbours.
   property color backing: "transparent"
 
@@ -48,7 +58,7 @@ Rectangle {
   signal picked()
   signal switched()
 
-  readonly property real pad: Style.space(slim ? 6 : 9)
+  readonly property real pad: Style.space(slim ? 6 : quiet ? 11 : 9)
   // What stops it, else what to look out for: said on a slim card in place
   // of its state.
   readonly property string flag: problem !== "" ? "⚠ problem" : warning !== "" ? "⚠ risk" : ""
@@ -64,17 +74,19 @@ Rectangle {
   // The chosen card is the only one filled and framed in the accent, so that
   // nothing else in the row is taken for it: a problem or risk is a bar and
   // a word in the urgent colour, and the keyboard alone a thin frame.
-  readonly property color wash: chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
+  readonly property color wash: quiet ? Qt.rgba(foreground.r, foreground.g, foreground.b, chosen ? 0.07 : 0.035)
+                                : chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
                                        : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.03)
   color: slim && backing.a > 0 ? Qt.tint(backing, wash) : wash
-  border.width: chosen ? Math.max(2, Style.space(2)) : 1
-  border.color: activeFocus || chosen ? accent
+  readonly property color reasonInk: AgentTint.readable(urgent, Qt.tint(Commons.Color.background, color), foreground)
+  border.width: chosen && !quiet ? Math.max(2, Style.space(2)) : 1
+  border.color: chosen && quiet && !activeFocus ? Qt.rgba(accent.r, accent.g, accent.b, 0.5) : activeFocus || chosen ? accent
                 : Qt.rgba(foreground.r, foreground.g, foreground.b, hover.hovered ? 0.4 : 0.16)
 
   activeFocusOnTab: true
   Accessible.role: Accessible.PageTab
   Accessible.name: name + (main ? ", main agent" : "") + (chosen ? ", open" : "")
-  Accessible.description: slim ? details : problem !== "" ? problem : warning !== "" ? warning : status
+  Accessible.description: slim ? details : (line !== "" ? line + ". " : "") + (problem !== "" ? problem : warning !== "" ? warning : status)
   Accessible.focusable: true
   Accessible.selected: chosen
   Accessible.onPressAction: card.picked()
@@ -116,7 +128,7 @@ Rectangle {
   Rectangle {
     visible: card.chosen
     width: parent.width
-    height: Math.max(3, Style.space(4))
+    height: card.quiet ? Math.max(2, Style.space(2)) : Math.max(3, Style.space(4))
     color: card.accent
   }
 
@@ -188,7 +200,7 @@ Rectangle {
         elide: Text.ElideRight
         color: card.foreground
         font.family: card.fontFamily
-        font.pixelSize: Style.font.body
+        font.pixelSize: card.quiet ? Style.font.subtitle : Style.font.body
         font.bold: true
       }
       Text {
@@ -246,7 +258,7 @@ Rectangle {
           textFormat: Text.PlainText
           color: card.dim
           font.family: card.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: card.quiet ? Style.font.bodySmall : Style.font.caption
         }
         FocusSwitch {
           id: toggle
@@ -265,7 +277,7 @@ Rectangle {
           HoverHandler { id: switchHover }
           Tip {
             id: switchTip
-            tipText: card.on
+            tipText: card.waits !== "" ? card.waits : card.on
                      ? "Off keeps every setting here, but its wake phrase stops waking it and it leaves the popup and the Agents panel. A turn it is running is stopped."
                      : "Switched off: saying “" + card.wake + "” does nothing. Every setting is kept."
             shown: switchHover.hovered
@@ -275,9 +287,19 @@ Rectangle {
       }
     }
 
+    Text {
+      width: parent.width
+      visible: !card.slim && card.line !== ""
+      text: card.line
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: card.dim
+      font.family: card.fontFamily
+      font.pixelSize: card.quiet ? Style.font.bodySmall : Style.font.caption
+    }
     Flow {
       width: parent.width
-      visible: !card.compact && !card.slim
+      visible: !card.compact && !card.slim && (card.chips || []).length > 0
       spacing: Style.space(4)
       Repeater {
         model: card.chips
@@ -297,13 +319,19 @@ Rectangle {
       }
     }
 
+    Loader {
+      width: parent.width
+      visible: !card.slim && item !== null && (item as Item).height > 0
+      sourceComponent: card.footer
+    }
+
     // One line each: the whole of it is under the roster while the agent is
     // open, and in the All view.
     Trouble { words: card.problem }
     Trouble { words: card.warning }
   }
 
-  // The mark stays red. The words are the text colour on the chosen card,
+  // The words are the text colour on the chosen card,
   // whose fill leaves red too faint.
   component Trouble: Row {
     property string words: ""
@@ -313,7 +341,7 @@ Rectangle {
       id: mark
       text: "⚠ "
       textFormat: Text.PlainText
-      color: card.urgent
+      color: card.reasonInk
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -322,7 +350,7 @@ Rectangle {
       text: parent.words
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      color: card.chosen ? card.foreground : card.urgent
+      color: card.chosen ? card.foreground : card.reasonInk
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }

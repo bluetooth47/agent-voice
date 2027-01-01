@@ -39,7 +39,7 @@ import run  # noqa: E402
 import scratch  # noqa: E402
 from adapters.claude_code import GUARDED_TOOLS, ClaudeCode  # noqa: E402
 
-WEB = ROOT / "docs/app-agents/examples/web-agent"
+WEB = ROOT / "tests/fixtures/app-agents/v1/web-agent"
 FP = "0123456789abcdef0123456789abcdef"
 _REAL_START = scratch.Scratch.start
 
@@ -122,6 +122,18 @@ def test_the_wrapper_still_narrows_a_voice_specialist_and_leaves_main_alone(tmp_
     assert list(logs.glob("scout-*.jsonl"))
     args, out = _call(w, ClaudeCode._hook_settings())
     assert out == args and list(logs.glob("main-*.jsonl"))
+
+
+def test_asking_which_version_it_is_is_no_agents_process(tmp_path):
+    """`agentvoice app list` asks it. Only that, exactly: with anything beside
+    it, it is filed like every other."""
+    w, logs = _wrapper(tmp_path)
+
+    def says(*args):
+        return subprocess.run([str(w), *args], capture_output=True, text=True,
+                              timeout=30).stdout.splitlines()
+    assert says("--version") == ["--version"] and list(logs.iterdir()) == []
+    assert says("--version", "-p") == ["--version", "-p"] and list(logs.glob("main-*.jsonl"))
 
 
 # --- 3. readiness -----------------------------------------------------------------
@@ -590,7 +602,9 @@ def test_the_between_task_sweep_removes_links_fifos_and_devices_and_keeps_files(
     (s.work / "sub/inner-link").symlink_to(rc)
     s.sweep()
     for folder in (s.logs, s.work, s.data / "agentvoice", s.rundir / "typed"):
-        assert sorted(p.name for p in folder.iterdir() if p.name != "sub") in (
+        # `confirmed` and the audit log: what start() confirmed (bench confirmed.py).
+        own = ("sub", "confirmed", "audit.log", ".audit.lock")
+        assert sorted(p.name for p in folder.iterdir() if p.name not in own) in (
             ["plain.txt"], ["models", "plain.txt"]), folder
     assert list((s.work / "sub").iterdir()) == []
     assert rc.read_text() == "# mine\n" and tmp_path.is_dir()

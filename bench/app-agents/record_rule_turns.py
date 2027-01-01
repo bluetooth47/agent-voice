@@ -92,6 +92,8 @@ paths.SHELL_JSON.parent.mkdir(parents=True, exist_ok=True)
 
 def save():
     paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [entry]}}}))
+    import confirmed            # beside rec_launch; an approval only counts confirmed
+    confirmed.everything()
 
 
 save()
@@ -106,7 +108,7 @@ else:
     tooldetect.tool_key()
     folder = runtime.app_agents_dir() / AGENT
     folder.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(Path(CODE) / "docs/app-agents/examples" / AGENT, folder)
+    shutil.copytree(Path(CODE) / "tests/fixtures/app-agents/v1" / AGENT, folder)
     m = json.loads((folder / "manifest.json").read_text())
     m.update(CHANGED, model={"program": "claude", "model": "haiku"})
     (folder / "manifest.json").write_text(json.dumps(m, indent=2))

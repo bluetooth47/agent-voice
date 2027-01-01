@@ -74,7 +74,7 @@ root.mkdir(parents=True, exist_ok=True)
 folder = root / "web-agent"
 import shutil  # noqa: E402
 
-shutil.copytree(Path(CODE) / "docs/app-agents/examples/web-agent", folder)
+shutil.copytree(Path(CODE) / "tests/fixtures/app-agents/v1/web-agent", folder)
 m = json.loads((folder / "manifest.json").read_text())
 m["skills"] = [{"name": SKILL, "from": "installed"}]
 m["model"] = {"program": "claude", "model": "haiku"}
@@ -85,6 +85,8 @@ paths.SHELL_JSON.parent.mkdir(parents=True, exist_ok=True)
 
 def save():
     paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [entry]}}}))
+    import confirmed            # beside rec_launch; an approval only counts confirmed
+    confirmed.everything()
 
 
 save()

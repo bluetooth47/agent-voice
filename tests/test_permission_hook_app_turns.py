@@ -41,7 +41,7 @@ from adapters.claude_code import ClaudeCode, GUARDED_TOOLS, parse_line
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures" / "app-agents"
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 
 
@@ -215,9 +215,8 @@ def test_todays_hook_decides_the_recorded_call_the_same(world, tmp_path, monkeyp
     [use] = tool_uses(rec)
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", caller, world])
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen, within=2.0)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     decision, _ = hook.decide(use["name"], here(use["input"], tmp_path), "")
-    t.join(5)
     assert decision == want
     if rec["cards"]:
         assert seen.get("tool") == rec["cards"][0]["tool"]
@@ -243,8 +242,7 @@ def test_e2bs_rule_refuses_the_write_of_another_file_before_any_card(world, tmp_
     call["file_path"] = call["file_path"].replace("INDEX.md", "notes.md")
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", "theo", world])
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "allow", seen=seen, within=1.0)
+    cardhelp.answer_when_up(card_desk, "allow", seen=seen)
     decision, reason = hook.decide(use["name"], call, "")
-    t.join(5)
     assert decision == "deny" and reason.startswith("not declared:")
     assert seen == {} and card_desk.summoned == []

@@ -116,6 +116,48 @@ def make_speakable(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip()
 
 
+# An asterisk beside a path separator, a filename extension or a shell
+# quote can be part of a glob. A final sentence period still allows emphasis.
+_SCREEN_EMPHASIS_START = r"""(?<![\w*/\\'"])"""
+_SCREEN_EMPHASIS_END = r"""(?![\w*/\\'"]|\.\w)"""
+_SCREEN_BOLD = re.compile(_SCREEN_EMPHASIS_START + r"\*\*(?=[^\s*/.])((?:(?!\*\*|\n\n)[\s\S])+?)"
+                          r"(?<=[^\s*/])\*\*" + _SCREEN_EMPHASIS_END)
+_SCREEN_ITALIC = re.compile(_SCREEN_EMPHASIS_START + r"\*(?=[^\s*./])([^*\n]+?)(?<=[^\s*/])\*" + _SCREEN_EMPHASIS_END)
+_SCREEN_LINK = re.compile(r"(?<![\w./\\\]\)!])!?\[([^\]\n]*)\]\(([^)\n]*)\)")
+_SCREEN_CODE = re.compile(_CODE_BLOCK.pattern + "|" + _INLINE_CODE.pattern, re.DOTALL)
+
+
+def make_displayable(text: str) -> str:
+    """Remove common Markdown marks while keeping layout and literal code."""
+    def link(m):
+        # Where it points stays: on screen it may be the only copy of a path.
+        label, where = m.group(1), m.group(2)
+        if not label or label == where:
+            return where
+        return f"{label} ({where})"
+
+    def prose(value):
+        value = _SCREEN_BOLD.sub(r"\1", _SCREEN_LINK.sub(link, value))
+        return _SCREEN_ITALIC.sub(r"\1", _HEADER.sub("", value))
+
+    pieces = []
+    at = 0
+    for mark in _SCREEN_CODE.finditer(text):
+        pieces.append(prose(text[at:mark.start()]))
+        if mark.group(2) is not None:
+            pieces.append(mark.group(2))
+        else:
+            # The first line of a fence names its language. The lines
+            # inside it, indentation included, belong on the screen.
+            _, newline, code = mark.group().removeprefix("```").removesuffix("```").partition("\n")
+            if mark.group(1) == "```" and text[mark.end():].startswith("\n"):
+                code = code.removesuffix("\n")
+            pieces.append(code if newline else mark.group())
+        at = mark.end()
+    pieces.append(prose(text[at:]))
+    return "".join(pieces)
+
+
 # A boundary is .!? followed by whitespace -- but not after a single capital
 # initial ("J. Smith"), which is what `\b[A-Z]` describes: a capital that is
 # a word on its own.
@@ -247,15 +289,21 @@ def split_long(sentence: str, limit: int = LONG_CHARS) -> list[str]:
 FLUSH = object()
 
 
-def iter_sentences(deltas):
+def iter_sentences(deltas, *, keep_layout=False):
     """Group a stream of text deltas into speakable sentence chunks."""
     buffer = ""
     pending = ""
+
+    def join(left, right):
+        if keep_layout:
+            return left + right
+        return (left + " " + right).strip() if left else right.strip()
+
     for delta in deltas:
         if delta is FLUSH:
-            waiting = (pending + " " + buffer).strip() if pending else buffer.strip()
+            waiting = join(pending, buffer)
             pending = buffer = ""
-            if waiting:
+            if waiting.strip():
                 yield waiting
             continue
         buffer += delta
@@ -264,15 +312,17 @@ def iter_sentences(deltas):
             if not match:
                 break
             sentence = buffer[:match.end()]
-            buffer = buffer[match.end():].lstrip()
-            candidate = (pending + " " + sentence).strip() if pending else sentence.strip()
-            if len(candidate) < MIN_CHUNK_CHARS:
+            buffer = buffer[match.end():]
+            if not keep_layout:
+                buffer = buffer.lstrip()
+            candidate = join(pending, sentence)
+            if len(candidate.strip()) < MIN_CHUNK_CHARS:
                 pending = candidate
                 continue
             pending = ""
             yield candidate
-    tail = (pending + " " + buffer).strip() if pending else buffer.strip()
-    if tail:
+    tail = join(pending, buffer)
+    if tail.strip():
         yield tail
 
 

@@ -544,7 +544,15 @@ def test_every_way_in_passes_the_one_guard():
     assert talk.index("if not verified") < talk.index("self._locked_fresh()") \
         < talk.index("handler(agent_id)")
     assert desk.count("self.desk.talk(") == 1
-    assert desk.count("self.verifier.panel(pid, 0, pidfd)") == 2   # permit's and talk's
+    # The same popup check for each way in from the page, and then the lock:
+    # permit, talk, app change, app confirm.
+    assert desk.count("self.verifier.panel(pid, 0, pidfd)") == 4
+    for way, hands_over in (("change", "handler(agent_id, line)"), ("confirm", "handler(line)")):
+        body = desk[desk.index(f"    def {way}(self"):]
+        body = body[:body.index("\n    def ", 10)]
+        assert body.index("if not verified") < body.index("self._locked_fresh()") \
+            < body.index(hands_over)
+        assert desk.count(f"self.desk.{way}(") == 1
 
 
 def test_the_listening_gate_drops_a_waiting_talk():

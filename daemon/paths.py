@@ -43,6 +43,12 @@ RUNTIME_DIR = _XDG_RUNTIME / "agentvoice"
 AGENTS_DIR = DATA_DIR / "agents"
 COMMUNAL_DIR = DATA_DIR / "communal"
 
+#: What the person chose for each application agent, its watches and what it
+#: did (appsettings), and the file index. No agent opens either
+#: (permission_hook.private_store_check).
+APP_AGENTS_DIR = DATA_DIR / "app-agents"
+APP_INDEX_DIR = DATA_DIR / "app-index"
+
 VENV = DATA_DIR / "venv"
 MODELS = DATA_DIR / "models"
 VERIFIERS = DATA_DIR / "verifiers"
@@ -413,7 +419,8 @@ def build_id(app: Path | None = None) -> str:
 #: whatever it finds under DATA_DIR would also chmod the venv and the models.
 #: "stats" (master plan M21): per-day counts and timings, numbers only, but
 #: when somebody talked to their machine is still theirs.
-PRIVATE_TREES = ("verifiers", "verifier-training", "wakewords", "stats")
+#: "app-index": the names and words of the person's own files.
+PRIVATE_TREES = ("verifiers", "verifier-training", "wakewords", "stats", "app-index")
 
 
 def private_dir(path: Path) -> Path:

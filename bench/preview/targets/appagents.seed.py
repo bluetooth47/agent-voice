@@ -1,6 +1,6 @@
 """Synthetic application agents for the `appagents` preview target (E5),
 written into the scratch config folder beside PREVIEW_DATA, never the real
-one: the three examples in docs/app-agents/examples, one approved and linked
+one: the three in tests/fixtures/app-agents/v1, one approved and linked
 (file-agent), one approved and then edited (web-agent, so it asks again), one
 not yet approved (memo-agent), one refused (visualizer: a skill it names is not installed), and a folder that is not an id.
 
@@ -56,7 +56,9 @@ if _clips:
         if not _dst.exists():
             _dst.symlink_to(_src)
 
-EXAMPLES = repo / "docs" / "app-agents" / "examples"
+# The format 1 copies: a made-up agent is one of them under another name, and a
+# format 2 agent needs its choices made too. For those, PREVIEW_APPS.
+EXAMPLES = repo / "tests" / "fixtures" / "app-agents" / "v1"
 for name in ("file-agent", "web-agent", "visualizer"):
     shutil.copytree(EXAMPLES / name, folder / name, dirs_exist_ok=True)
 (folder / "Broken Name").mkdir(exist_ok=True)
@@ -123,6 +125,19 @@ def entry_of(a: dict, **over) -> dict:
     e.update(over)
     return e
 
+
+if os.environ.get("PREVIEW_APPS"):
+    # The agents are a saved report's (preview.sh, app_stub.py): only the
+    # approvals that report describes are written, and its links.
+    subprocess.run([sys.executable, str(repo / "bench" / "preview" / "app_stub.py"), os.environ["PREVIEW_APPS"],
+                    str(tmp / "apps.json"), str(shell), "list"], check=True, stdout=subprocess.DEVNULL)
+    rows = json.loads((tmp / "apps.json").read_text())["agents"]
+    write_setting("appAgentApprovals", [
+        {"id": a["id"], "fingerprint": a["approvedFingerprint"], "parts": a["parts"], "approved": a["approved"], "detected": {},
+         "level": a["granted"]["level"], "listen": True, "program": "", "model": "", "effort": "", "rules": a["approvedRules"],
+         "alsoLoads": (a["alsoLoads"] or {}).get("digest", ""), "at": "2026-12-18T09:30:00Z"}
+        for a in rows if a["state"] in ("approved", "changed")])
+    raise SystemExit(0)
 
 found = listing()
 ids = ["file-agent", "web-agent"] + [i for i in found if i.startswith(("helper-", "entity-"))]

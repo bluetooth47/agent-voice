@@ -36,6 +36,10 @@ from test_app_support_claude_turns import no_card, world  # noqa: F401
 from test_permission_hook_app_reach import EDIT, run_in
 
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 def reader(w, **changed):
     probe(w, tools=["web", "shell", "read", "edit"],
           changes=[*REC["manifest_changed"]["changes"], EDIT], **changed)
@@ -185,10 +189,10 @@ def test_a_brace_inside_a_class_is_literal(world, monkeypatch, capsys, no_card):
     """ripgrep reads `[}]` as the character `}`, so `{[}],<chats>}/*` is
     two alternatives, one of them the saved chats. The old expansion closed
     the group at the `}` inside the class and judged one pattern under
-    ~/Documents, allowing it. And `*[{]*`, a brace in a class and nothing
-    to expand, still searches. Mutation: in seq(), `if c == "[":` made
+    ~/Documents, allowing it. And `*[{]*`, a brace in a class, is not one of
+    the forms glob_reach reads: refused. Mutation: in seq(), `if c == "[":` made
     `if c == "\\0":` (the first is refused for an unopened brace instead
-    of for the saved chats; the second is refused)."""
+    of for the saved chats)."""
     reader(world)
     docs = str(world.home / "Documents")
     decision, reason = run_in(monkeypatch, capsys, world, "Glob",
@@ -196,12 +200,12 @@ def test_a_brace_inside_a_class_is_literal(world, monkeypatch, capsys, no_card):
     assert decision == "deny" and "the saved chats" in reason, reason
     decision, reason = run_in(monkeypatch, capsys, world, "Glob",
                               {"path": docs, "pattern": "*[{]*"}, world.work)
-    assert decision == "allow", reason
+    assert decision == "deny" and "does not read" in reason, reason
 
 
 def test_a_backslash_with_no_brace_is_judged_as_ripgrep_reads_it(world, monkeypatch, capsys,
                                                                no_card):
-    """Round 1: `\\[draft\\]*.svg` in a declared folder searches. And an
+    """A backslash is refused in any listing (glob_reach). And an
     escape cannot hide a protected folder: `<data>/ch\\ats/*` is `chats/*`
     to ripgrep, judged so as well as as written. Mutation: in _glob_bases,
     `if "\\\\" in full:` made `if False:` and the second is allowed."""
@@ -210,7 +214,7 @@ def test_a_backslash_with_no_brace_is_judged_as_ripgrep_reads_it(world, monkeypa
     pics.mkdir()
     decision, reason = run_in(monkeypatch, capsys, world, "Glob",
                               {"path": str(pics), "pattern": "\\[draft\\]*.svg"}, world.work)
-    assert decision == "allow", reason
+    assert decision == "deny" and "a backslash" in reason, reason
     for pattern in (str(hook.DATA_DIR) + "/ch\\ats/*", str(hook.DATA_DIR) + "/c\\h\\a\\t\\s/x"):
         decision, reason = run_in(monkeypatch, capsys, world, "Glob",
                                   {"path": str(world.home / "Documents"), "pattern": pattern},
@@ -366,7 +370,7 @@ def test_a_called_agents_mine_is_its_own_never_its_callers(world, monkeypatch):
     """The crew server the daemon's own launch code starts for the recorded
     agent called by main: under its words, "mine" is web-agent's folder,
     never main's; "communal" is the shared folder (by design, the notes an
-    application agent has, recipe.md `notes`). A note in main's and in
+    application agent has, its manifest's `notes`). A note in main's and in
     theo's folder is not listed by "mine", and a write to "mine" makes no
     folder for it (an application agent has none) and is refused by the
     store. Mutation: in crew_mcp._target, `return me(), "your notes"` made

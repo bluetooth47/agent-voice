@@ -155,7 +155,7 @@ EXAMPLE_PATHS = ["~/Documents/INDEX.md", "~/Documents/other.md", "~/Documents/**
 
 
 def test_every_edit_path_the_examples_and_fixtures_declare_is_still_shown():
-    """Every `edit` path in docs/app-agents/examples and the test fixtures
+    """Every `edit` path in tests/fixtures/app-agents/v1 and the test fixtures
     as of round 2, read from those files, plus the ones above."""
     import json as _json
     found = set(EXAMPLE_PATHS)
@@ -169,7 +169,7 @@ def test_every_edit_path_the_examples_and_fixtures_declare_is_still_shown():
         elif isinstance(o, list):
             for v in o:
                 walk(v)
-    for root in (ROOT / "docs" / "app-agents" / "examples", ROOT / "tests" / "fixtures"):
+    for root in (ROOT / "tests" / "fixtures" / "app-agents" / "v1", ROOT / "tests" / "fixtures"):
         for f in root.rglob("*.json"):
             try:
                 walk(_json.loads(f.read_text()))

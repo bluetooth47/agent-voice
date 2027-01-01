@@ -1,0 +1,7 @@
+{"case":"idle at the prompt","pid":1000,"procStart":"140448","sessionId":"00000000-0000-0000-0000-000000000001","entrypoint":"cli","kind":"interactive","status":"idle","statusUpdatedAt":1798411871738}
+{"case":"working, or a background sub-agent still running","entrypoint":"claude-desktop","status":"busy","statusUpdatedAt":1798411884795}
+{"case":"tool permission card up","entrypoint":"claude-desktop","status":"waiting","waitingFor":"permission prompt","statusUpdatedAt":1798411896612}
+{"case":"AskUserQuestion up","entrypoint":"cli","status":"waiting","waitingFor":"input needed","statusUpdatedAt":1798411928081}
+{"case":"turn over, a background shell still running","entrypoint":"cli","status":"shell","statusUpdatedAt":1798411948574}
+{"case":"after an API 429: same as finished","entrypoint":"claude-desktop","status":"idle"}
+{"case":"kill -9: the file stays, the pid is gone","pid":1000,"procStart":"140448","status":"busy"}

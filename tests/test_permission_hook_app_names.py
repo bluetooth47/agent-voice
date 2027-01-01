@@ -37,8 +37,12 @@ import runtime
 import tooldetect
 from adapters.claude_code import ClaudeCode
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-20T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
@@ -345,9 +349,14 @@ def test_the_name_check_comes_first_after_the_gate():
     assert len(calls) == 1
     early = [n for n in ast.walk(fn) if isinstance(n, ast.Return) and n.lineno < calls[0].lineno]
     # The agents' trash (G1, 2026-12-21) is refused for every agent between
-    # the two: a denial, never an allow or a question.
-    assert [ast.unparse(r) for r in early] == ["return ('deny', gate.refusal)",
-                                               "return _trash_denial(trash_why)"]
+    # the two, and so are what the person chose and the index: denials, never
+    # an allow or a question.
+    assert [ast.unparse(r) for r in early] == [
+        "return ('deny', SEARCH_SAID)", "return ('deny', odd)", "return ('deny', gate.refusal)",
+        "return _hidden_denial() if hides else _trash_denial(trash_why)",
+        "return _looked_denial(tool_name, tool_input)",         # the same, in other words
+        "return _hidden_denial() if hides else _store_denial(store_why)",
+        "return _looked_denial(tool_name, tool_input)"]
 
 
 # --- who is not judged by name -----------------------------------------------------------------

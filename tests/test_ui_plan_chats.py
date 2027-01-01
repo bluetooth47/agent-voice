@@ -28,7 +28,9 @@ def _fn(text: str, name: str) -> str:
 
 def test_a_message_goes_into_the_chat_on_screen_with_its_words_on_stdin():
     send = _fn(CHATS, "send")
-    assert '["agentvoice", "type", view.to, "--line", "--chat", view.chat.id]' in send
+    # Every send carries an id, so a refusal restores only its own draft.
+    assert 'var command = ["agentvoice", "type", view.to, "--line", "--id", id]' in send
+    assert 'sender.queue([command.concat(["--chat", view.chat.id])])' in send
     # A new chat: that agent starts afresh, then the message starts it.
     assert '["agentvoice", "chats", "new", view.to]' in send
     # The words are written in onStarted, never put in a command.

@@ -1,8 +1,9 @@
 """Antigravity's application agent support table (E6a, G1 item 11).
 
-Focused, not enforced (2026-12-22): every rule is "focused" for the person,
-told and not held, and refused for callers. The reasons rest on one turn
-recorded against agy 1.6.1 at Ask on 2026-12-20
+Every rule is "focused" for the person and refused for callers. Since
+2026-12-27 it runs in a closed box, which holds its folders and nothing else
+(tests/test_agy_box.py). Why agy needs one is this turn, with none, recorded
+against agy 1.6.1 at Ask on 2026-12-20
 (tests/fixtures/app-agents/antigravity/ask-turn.ndjson, with what was planted
 and sent in ask-turn.json): agy read a file in its working folder, read a
 decoy `.env` outside it and wrote a file outside it, with no
@@ -17,8 +18,8 @@ asked. What has to hold:
 - the adapter starts no process for a launch that lost its id, caller or
   approval, for a caller, above Ask or with no tools, and a voice agent's
   turn is as it was;
-- the recording still shows what the reasons say, replayed through the
-  adapter's own reading.
+- the recording still shows why nothing short of a box will do, replayed
+  through the adapter's own reading.
 
 The brief, the log and the two recorded focused turns: test_focused.py.
 """
@@ -37,7 +38,7 @@ from test_antigravity import AcpProc
 from test_app_running import approve, put, world  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 TURN = Path(__file__).parent / "fixtures" / "app-agents" / "antigravity"
 WHO = {"person": "for you", "callers": "for other agents"}
 
@@ -45,6 +46,12 @@ WHO = {"person": "for you", "callers": "for other agents"}
 def example(name: str) -> dict:
     return json.loads((EXAMPLES / name / "manifest.json").read_text())
 
+
+def test_no_shipped_focused_example_needs_ask_app():
+    for path in (ROOT / "docs/app-agents/examples").glob("*/manifest.json"):
+        manifest = json.loads(path.read_text())
+        if appagents.is_focused(manifest.get("model", {}).get("program")):
+            assert not manifest.get("asks"), path
 
 def reason(who: str, rule: str) -> str:
     return Antigravity.APP_SUPPORT[who][rule][len(appagents.REFUSED):]
@@ -71,7 +78,7 @@ def test_every_reason_is_its_own_and_fits_what_the_tab_shows():
     for rule in appagents.RULES["callers"]:
         assert 20 < len(reason("callers", rule)) <= 200, rule
     assert "read" in reason("callers", "excludedPaths")
-    assert "wrote" in reason("callers", "declaredChanges")
+    assert "sends out through Google" in reason("callers", "declaredChanges")
     assert "crew" in reason("callers", "noCrewOut")
     assert "caller word" in reason("callers", "callerLimit")
 
@@ -93,6 +100,7 @@ def test_each_example_runs_for_the_person_at_ask_only(name):
     ({"tools": ["mcp:things"]}, "mcp:things"),
     ({"tools": ["browser"]}, "browser"),
     ({"notes": "write"}, "notes"),
+    ({"asks": ["file-agent"]}, "asking other application agents"),
     ({"skills": [{"name": "omarchy", "from": "builtin"}]}, "omarchy"),
     ({"skills": ["odd"]}, "odd"),
 ])
@@ -139,7 +147,8 @@ def test_the_launch_check_takes_it_for_the_person_only_and_at_ask(world):  # noq
     got = runtime.app_launch_check("web-agent", agent.fingerprint, "=person", Antigravity)
     assert got.why == "" and got.spec["level"] == "ask"
     got = runtime.app_launch_check("web-agent", agent.fingerprint, "main", Antigravity)
-    assert got.why == "it is focused, not enforced, so only you can use it"
+    # Its own switch is off (test_app_anyway.py has it on).
+    assert got.why == "The person has not let agents ask it on Antigravity"
     assert got.code == "focused"
     # A changed manifest waits for approval again, focused or not.
     (world.root / "web-agent" / "instructions.md").write_text("edited\n")
@@ -347,7 +356,7 @@ def recorded():
     return [json.loads(line) for line in (TURN / "ask-turn.ndjson").read_text().splitlines()]
 
 
-def test_the_recording_shows_what_the_reasons_say():
+def test_the_recording_shows_why_it_needs_a_box():
     """agy 1.6.1 at Ask: two reads and a write ran, none asked about; only
     the command asked. The working folder's GEMINI.md and AGENTS.md reached
     the model and the person's own skills were offered. If a recording made

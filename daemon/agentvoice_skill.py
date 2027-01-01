@@ -402,6 +402,9 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
               "",
               "- Changing a setting, a wake phrase, a voice, a permission or another "
               "agent's folder: the settings window, on the page named below.",
+              "- Anything that lets an agent do more, changed any other way than on "
+              "those pages, is saved but doesn't count until the person confirms it "
+              "there. Say it is waiting for them, never that it is done.",
               "- Opening or closing the open mic, muting, stopping: by voice, or with "
               "the commands below.",
               "- Passing the conversation to another agent (“pass this to NAME”) and "

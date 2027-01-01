@@ -424,10 +424,10 @@ def test_how_each_decision_was_reached(monkeypatch, capsys, card_desk):
     monkeypatch.setattr(hook, "TIMEOUT", 0.3)
     bash = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
     # Asked and answered.
-    cardhelp.answer_after(card_desk, 0.0, "allow")
+    cardhelp.answer_when_up(card_desk, "allow")
     _run_main(monkeypatch, capsys, bash)
     assert _lines()[-1]["how"] == "asked" and _lines()[-1]["decision"] == "allow"
-    cardhelp.answer_after(card_desk, 0.0, "deny")
+    cardhelp.answer_when_up(card_desk, "deny")
     _run_main(monkeypatch, capsys, bash)
     assert _lines()[-1]["how"] == "asked" and _lines()[-1]["decision"] == "deny"
     # Nobody answered.

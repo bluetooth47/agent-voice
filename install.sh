@@ -458,7 +458,7 @@ NEXT
   exit 0
 fi
 
-# --- uv, the only thing we need from the system ---------------------------
+# --- system packages ------------------------------------------------------
 if ! have uv; then
   say "Installing uv (the official 'extra' repo package)…"
   # Each branch may legitimately not apply: no Omarchy helper, no tty to take a
@@ -480,6 +480,30 @@ if ! have uv; then
   echo "  install it with: sudo pacman -S uv" >&2
   echo "  or see: https://docs.astral.sh/uv/getting-started/installation/" >&2
   exit 1
+fi
+
+for package in bubblewrap poppler; do
+  tool=bwrap
+  [[ $package == poppler ]] && tool=pdftotext
+  if ! have "$tool"; then
+    say "Installing $package…"
+    if have omarchy-pkg-add; then omarchy-pkg-add "$package" || true
+    elif [[ -t 0 ]] && have sudo; then sudo pacman -S --needed --noconfirm "$package" || true
+    elif have pkexec; then pkexec pacman -S --needed --noconfirm "$package" || true
+    fi
+    if ! have "$tool"; then
+      if [[ $package == poppler ]]; then
+        say "Without poppler, file search can't read inside PDF files."
+      else
+        say "Without bubblewrap, file search and application agents on Antigravity don't work at all."
+      fi
+    fi
+  fi
+done
+
+# Said, not installed: only Watcher's window pictures use these two.
+if ! have grim || ! have tesseract; then
+  say "Without grim and tesseract, Watcher's window pictures don't work."
 fi
 
 # --- interpreter and wheels -----------------------------------------------
@@ -821,6 +845,13 @@ else
   mkdir -p "$APP/ui"
   cp "$ROOT/ui/TourSteps.js" "$ROOT/ui/SettingsIndex.js" "$APP/ui/"
   cp "$ROOT/manifest.json" "$APP/"
+  # What the Guide's search reads (guide_search.GUIDE_FILES), beside the
+  # daemon for the same reason. A tree without them still installs: a guide
+  # that is not there is left out of the search.
+  mkdir -p "$APP/docs/app-agents"
+  for f in README.md docs/app-agents/running.md; do
+    if [[ -f "$ROOT/$f" ]]; then cp "$ROOT/$f" "$APP/$f"; fi
+  done
   cp "$ROOT/install.sh" "$ROOT/requirements.txt" \
      "$ROOT/requirements-openwakeword.txt" "$ROOT/requirements-sherpa.txt" \
      "$ROOT/models.lock" "$APP/"

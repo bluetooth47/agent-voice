@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# No Hyprland in the box. Two questions are answered, from files try.py writes
+# outside the box twice a second (an old one means nobody is looking any more):
+# what Omarchy's lock check asks, with the real screen's state (locked, not, or
+# unknown), and which windows are open in the box, as sway has them.
+fresh() { (( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) < 12 )); }
+args=" $* "
+[[ $args == *" -j "* ]] || exit 1
+if [[ $args == *" monitors "* ]]; then
+  file=/run/try-host/locked
+  fresh "$file" || exit 1
+  case $(cat "$file" 2>/dev/null) in
+    yes) blocked='["LOCK"]' ;;
+    no) blocked='[]' ;;
+    *) exit 1 ;;
+  esac
+  echo '[{"name":"WL-1","x":0,"y":0,"width":1920,"height":1080,"scale":1,"transform":0,"focused":true,"solitaryBlockedBy":'"$blocked"'}]'
+  exit 0
+fi
+if [[ $args == *" clients "* ]]; then
+  file=/run/try-host/windows
+  fresh "$file" || exit 1
+  exec jq 'map(del(.full))' "$file"
+fi
+exit 1

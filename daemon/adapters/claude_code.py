@@ -204,7 +204,8 @@ def parse_line(msg: dict) -> list[Chunk]:
     if kind == "user":
         content = (msg.get("message") or {}).get("content")
         if isinstance(content, list):
-            return [Chunk(tool_done=str(b.get("tool_use_id") or ""))
+            return [Chunk(tool_done=str(b.get("tool_use_id") or ""),
+                          tool_failed=b.get("is_error") is True)
                     for b in content
                     if isinstance(b, dict) and b.get("type") == "tool_result"]
     return []
@@ -557,6 +558,68 @@ def _proc_stat(pid: int) -> tuple[int, int]:
     return int(rest[1]), int(rest[19])
 
 
+#: A file as a question about it names one: the sha256 of its real path.
+_FILE = re.compile(r"[0-9a-f]{64}")
+
+
+class Launch:
+    """One application agent's launch as the daemon made it, for a call its
+    process sends (apptools): who it runs, for whom, under which approval, and
+    what this turn has used up. Set by _spawn; never from anything the process
+    says."""
+    __slots__ = ("agent", "caller", "fingerprint", "asker", "turn", "_lock", "_lines", "_opened")
+    program = "claude"
+    #: Files one turn may open and have counted: past it, none is.
+    FILES_MAX = 1000
+
+    def __init__(self, agent: str, caller: str, fingerprint: str,
+                 asker: "Launch | None" = None) -> None:
+        self.agent, self.caller, self.fingerprint = agent, caller, fingerprint
+        #: The launch of the application agent that asked it, when one did: the
+        #: files it opens count against that one's turn as well.
+        self.asker = asker
+        self._lock = threading.Lock()
+        #: Which of its turns this is: up by one as each begins.
+        self.turn = 0
+        self.turn_began()
+
+    def turn_began(self) -> None:
+        import apptools
+        with self._lock:
+            self.turn += 1
+            self._lines = apptools.LINES_A_TURN
+            self._opened: dict[str, int] = {}
+
+    def opened(self, file: str) -> list[int]:
+        """Count `file` (a digest of its real path) as opened in this turn:
+        [which one it is, 1 for the first; the same in its asker's turn, when
+        an application agent asked it]. The same file is the same number
+        again. [] when it cannot be counted, which is a refusal."""
+        chain = [self]
+        if "+" in self.caller:
+            if self.asker is None or self.asker.agent != self.caller.partition("+")[0]:
+                return []
+            chain.append(self.asker)
+        out = []
+        for one in chain:
+            with one._lock:
+                if file not in one._opened and len(one._opened) >= self.FILES_MAX:
+                    return []
+                out.append(one._opened.setdefault(file, len(one._opened) + 1))
+        return out
+
+    def lines_left(self) -> int:
+        with self._lock:
+            return self._lines
+
+    def take_lines(self, n: int) -> int:
+        """Use up to `n` of the lines this turn may still show."""
+        with self._lock:
+            got = min(max(0, int(n)), self._lines)
+            self._lines -= got
+            return got
+
+
 class InitMarks:
     """HPC: which application agent processes have had this turn's init
     checked and passed, held in the daemon's memory and nowhere else, and
@@ -573,7 +636,10 @@ class InitMarks:
     anything it says -- is that very process or descends from it, with the
     start time it was launched with. So a mark covers one process: never
     another launch's, and never a process that has gone and whose pid came
-    round again. There is no other request: the socket cannot set a mark,
+    round again. There is one other request: the token, a space and a digest of
+    a file's real path counts that file as opened in the launch's turn
+    (Launch.opened; the rule `files.limit`) and answers which one it is. The
+    socket can add to that count and nothing else: it cannot set a mark,
     so nothing the agent runs can make one. Nothing is read from a process
     that does not descend from a live registered launch, and a launch's
     processes are read a few at a time (_admit): a flood holds up only the
@@ -621,6 +687,8 @@ class InitMarks:
         self.lock = threading.Lock()
         #: token -> [pid, start ticks, marked]
         self.launches: dict[str, list] = {}
+        #: token -> what that launch is (Launch), for launch_for.
+        self.who: dict[str, Launch] = {}
         self._path = path
         self.sock = None
         #: Where it serves now: the path a launch is handed, or "".
@@ -644,7 +712,7 @@ class InitMarks:
 
     # --- the daemon's side ----------------------------------------------------
 
-    def add(self, token: str, proc) -> bool:
+    def add(self, token: str, proc, who: "Launch | None" = None) -> bool:
         """Register `proc`'s launch under `token`, unmarked. False (and no
         registration: its hook then denies every tool) when its pid or start
         time cannot be read, or the socket cannot be served."""
@@ -657,6 +725,8 @@ class InitMarks:
             return False
         with self.lock:
             self.launches[token] = [pid, start, False]
+            if who is not None:
+                self.who[token] = who
             self._verdicts.clear()
         return True
 
@@ -667,6 +737,8 @@ class InitMarks:
         with self.lock:
             entry = self.launches.get(token)
             if entry is not None:
+                if marked and not entry[2] and token in self.who:
+                    self.who[token].turn_began()
                 entry[2] = bool(marked)
 
     def drop(self, token: str | None) -> None:
@@ -674,6 +746,7 @@ class InitMarks:
             return
         with self.lock:
             self.launches.pop(token, None)
+            self.who.pop(token, None)
             self._verdicts.clear()
 
     def marked(self, token: str | None) -> bool:
@@ -709,6 +782,15 @@ class InitMarks:
             entry = self.launches.get(token)
             return bool(entry is not None and entry[0] == pid and entry[1] == start
                         and entry[2])
+
+    def launch_for(self, pid: int) -> "Launch | None":
+        """The launch process `pid` (the kernel's word) is or descends from,
+        while its turn's init is checked and passed; None for any other."""
+        token = self._launch_of(pid)
+        if token is None or not self.answer(token, pid):
+            return None
+        with self.lock:
+            return self.who.get(token)
 
     # --- the socket -------------------------------------------------------------
 
@@ -966,25 +1048,33 @@ class InitMarks:
     def _one(self, conn, pid: int, pidfd) -> None:
         """One question from an admitted peer (`pid`, pinned by `pidfd`
         when the kernel gives one), answered at once: a token on one line,
-        then yes or no. Anything else -- a line that is not a token, a slow
-        writer, a peer that is gone -- is no."""
+        then yes or no, or, with a file's digest after it, the numbers
+        Launch.opened gives. Anything else -- a line that is not a token, a
+        slow writer, a peer that is gone -- is no."""
         from permission_hook import INIT_NO, INIT_YES, _FP_WORD, _pidfd_pid
         conn.settimeout(self.READ_S)
         raw = b""
         deadline = time.monotonic() + self.READ_S
-        while not raw.endswith(b"\n") and len(raw) <= 40 and time.monotonic() < deadline:
+        while not raw.endswith(b"\n") and len(raw) <= 100 and time.monotonic() < deadline:
             try:
-                chunk = conn.recv(64)
+                chunk = conn.recv(128)
             except OSError:
                 break
             if not chunk:
                 break
             raw += chunk
-        token = raw[:-1].decode("ascii", "replace") if raw.endswith(b"\n") else ""
+        line = raw[:-1].decode("ascii", "replace") if raw.endswith(b"\n") else ""
+        token, asks, file = line.partition(" ")
         yes = (bool(_FP_WORD.fullmatch(token)) and self.answer(token, pid)
                and (pidfd is None or _pidfd_pid(pidfd) == pid))
+        said = INIT_YES if yes else INIT_NO
+        if asks:
+            with self.lock:
+                who = self.who.get(token)
+            got = who.opened(file) if yes and who is not None and _FILE.fullmatch(file) else []
+            said = (" ".join(map(str, got)) + "\n").encode() if got else INIT_NO
         try:
-            conn.sendall(INIT_YES if yes else INIT_NO)
+            conn.sendall(said)
         except OSError:
             pass
 
@@ -1371,7 +1461,10 @@ class ClaudeCode(Adapter):
         "NotebookRead", "PushNotification", "Read", "Glob", "Grep", "RemoteTrigger",
         "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch",
         "WebFetch", "WebSearch", "Workflow", "Write", "TodoWrite", "ExitPlanMode"})
-    APP_BUILTINS = {"read": ("Read", "Glob", "Grep", "NotebookRead"),
+    #: Neither Glob nor Grep: what a search would return cannot be told before
+    #: it runs, so the hook refuses both to every agent (permission_hook.
+    #: SEARCH_REFUSED), and Agent Voice looks for them and judges each result.
+    APP_BUILTINS = {"read": ("Read", "NotebookRead"),
                     "edit": ("Write", "Edit", "MultiEdit", "NotebookEdit"),
                     "shell": ("Bash",),
                     "web": ("WebFetch", "WebSearch")}
@@ -1389,6 +1482,23 @@ class ClaudeCode(Adapter):
     #: agent tools, and `agentvoice pass`/`type` and the crew folder through
     #: its shell; each was absent or refused by the hook, and nothing reached
     #: another agent).
+    #: Agent Voice's own tools this launch is due (apptools.NAMES), and the
+    #: revision of the person's choices it was started on; set by _app_take.
+    own_tools: tuple = ()
+    choices_rev: int = 0
+    _app_turn_spec: dict | None = None
+    #: The Launch of the application agent that asked this one, set by whoever
+    #: starts it for one (collab.py) before its process is.
+    asker_launch: "Launch | None" = None
+
+    #: Which rules of its settings the hook holds an application agent to here
+    #: (apprules.py), each with the turn that shows it refusing
+    #: (tests/fixtures/app-agents/claude/rules/). They hold its file tools and Agent
+    #: Voice's own; a shell can read any file directly, so no list holds one.
+    RULE_SUPPORT = {rule: "enforced" for rule in (
+        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
+        "notes.write")}
+
     APP_SUPPORT = {
         "person": {
             "level": "enforced",
@@ -1745,6 +1855,10 @@ class ClaudeCode(Adapter):
             import crew_mcp
             servers.update(crew_mcp.servers(self.name, self.named, browser=self.browser_tools,
                                             caller=caller, fingerprint=fingerprint))
+        if self.own_tools and app is not None and not self.no_tools:
+            # Agent Voice's own tools for its job, only when one is due.
+            import app_mcp
+            servers.update(app_mcp.servers(self.name, self.named, caller, fingerprint))
         if self.guide_tools and not self.no_tools:
             # The Guide's point-at tools (W4), on its own flag.
             import tour_mcp
@@ -1804,7 +1918,8 @@ class ClaudeCode(Adapter):
         Then a missing, empty or malformed id, caller or fingerprint is not
         started at all (LaunchRefused): the hook would deny every tool for
         it anyway, and a turn that can do nothing should say so."""
-        from permission_hook import _FP_WORD, _ID_WORD, PERSON_CALLER
+        from callerword import parse
+        from permission_hook import _FP_WORD, _ID_WORD
         caller = self.caller if isinstance(self.caller, str) else None
         fingerprint = self.app_fingerprint if isinstance(self.app_fingerprint, str) else None
         if not caller and not fingerprint and not self._claimed():
@@ -1814,7 +1929,7 @@ class ClaudeCode(Adapter):
                 or not _FP_WORD.fullmatch(fingerprint):
             raise AppRefused("no-words", "Agent Voice did not start it: an application agent "
                              "needs its own id and the approval it is started under.")
-        if not caller or (caller != PERSON_CALLER and not _ID_WORD.fullmatch(caller)):
+        if not caller or parse(caller) is None:
             raise AppRefused("no-words", "Agent Voice did not start it: an application agent "
                              "is started only for someone, the person or an agent, and this "
                              "launch did not say who.")
@@ -1917,6 +2032,16 @@ class ClaudeCode(Adapter):
         self.desktop_tools = "desktop" in tools
         self.browser_tools = "browser" in tools
         self.crew_tools = spec.get("notes", "none") != "none"
+        # Agent Voice's own tools it is due for this caller (apptools), and
+        # which choices of the person's it was started on.
+        import apptools
+        try:
+            self.own_tools = tuple(apptools.due(spec, self.caller))
+        except apptools.NotRead as e:
+            raise AppRefused("not-current", f"Agent Voice did not start it: {e}; try "
+                             "again.") from None
+        self.choices_rev = (spec.get("settings") or {}).get("rev", 0)
+        self._app_turn_spec = spec
         # Found servers and CLIs: each definition read now and handed only
         # when it hashes to the pin its approval holds (runtime.app_detected),
         # never the definition the daemon last handed the adapter.
@@ -1931,6 +2056,7 @@ class ClaudeCode(Adapter):
         return (self.model, self.effort, self.instructions, tuple(self.app_tools or ()),
                 tuple(self.app_skills or ()), bool(self.desktop_tools),
                 bool(self.browser_tools), bool(self.crew_tools),
+                tuple(self.own_tools), self.choices_rev,
                 json.dumps(self.detected_servers or {}, sort_keys=True, default=str),
                 tuple(getattr(self, "clis_on", ()) or ()), tuple(self.app_skill_roots or ()),
                 str(self.app_home or ""))
@@ -2063,7 +2189,11 @@ class ClaudeCode(Adapter):
         for name in lists["tools"]:
             if isinstance(name, str) and name in allowed:
                 continue
-            if isinstance(name, str) and name.startswith("mcp__") \
+            if isinstance(name, str) and name.startswith("mcp__agentvoice-app__"):
+                # Its own tools one by one: each passes the hook with no card.
+                if name[len("mcp__agentvoice-app__"):] in self.own_tools:
+                    continue
+            elif isinstance(name, str) and name.startswith("mcp__") \
                     and name[5:].split("__", 1)[0] in handed:
                 continue
             return Refusal("init-tool", f"Claude Code offered it a tool nobody approved "
@@ -2128,7 +2258,8 @@ class ClaudeCode(Adapter):
         env = super()._popen_env()
         # `@/path` in a prompt is read with no tool call and no hook
         # (mentions.py): off where no words are the person's own to keep.
-        if self.no_tools:
+        # An ephemeral turn (a question another agent asked) holds none either.
+        if self.no_tools or getattr(self, "ephemeral", False):
             env = {**(env if env is not None else os.environ), **mentions.OFF}
         if self._app_words() is None:
             return env
@@ -2165,6 +2296,8 @@ class ClaudeCode(Adapter):
             out.append({"name": "agentvoice-desktop", "source": "agentvoice", "on": True})
         if self.crew_tools:
             out.append({"name": "agentvoice-crew", "source": "agentvoice", "on": True})
+        if self.own_tools:
+            out.append({"name": "agentvoice-app", "source": "agentvoice", "on": True})
         if self.guide_tools:
             out.append({"name": "agentvoice-tour", "source": "agentvoice", "on": True})
         for key in sorted(self.detected_servers or {}):
@@ -2430,7 +2563,8 @@ class ClaudeCode(Adapter):
         if not self._is_app():
             return Pump(proc, bg, self._hand_unprompted)
         if token:
-            INIT_MARKS.add(token, proc)
+            INIT_MARKS.add(token, proc, Launch(
+                self.named, self.caller, self.app_fingerprint, self.asker_launch))
         pump = Pump(proc, bg, self._hand_unprompted,
                     check=lambda msg: self._init_refusal(msg, session),
                     refused=self._refused_between, token=token)
@@ -2564,6 +2698,12 @@ class ClaudeCode(Adapter):
         turn = None
         pump = self._pump_for(proc)
         try:
+            if self._app_turn_spec is not None:
+                from focused import desktop_theme
+                # A warm process keeps its system prompt across turns.
+                theme = desktop_theme(self._app_turn_spec)
+                if theme:
+                    text = f"{theme}\n\n{text}"
             # Registered before the write, so not one line of this turn is
             # read as between-turn talk (master plan M27).
             turn = pump.begin()

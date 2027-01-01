@@ -2360,7 +2360,7 @@ def roster_lines(texts: dict, me: str, live: list[dict]) -> list[str]:
 
 
 def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(),
-               communal_on: bool = True, notes: dict | None = None) -> dict:
+               communal_on: bool = True, notes: dict | None = None, never=()) -> dict:
     """The folder pieces of one agent's prompt (merged plan, section 3.6),
     each already within its budget, from folder texts as snapshot() gives
     them. Pure: the daemon calls it with what it last read, the bench and
@@ -2379,7 +2379,8 @@ def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(
     `communalOff`): no rules, no defaults and no communal skill in its index
     -- exactly what it would be told were the communal folder empty. Its
     `notes` (notes.index_for: names only, told where it has the notes tools)
-    keep the communal ones, as the tools do."""
+    keep the communal ones, as the tools do. `never` is the shared "never
+    touch" list, told to every agent, opted out of Communal or not."""
     comm = (texts.get(COMMUNAL, {}) if isinstance(texts, dict) and communal_on else {})
     own = texts.get(me, {}) if isinstance(texts, dict) else {}
     roster = roster_lines(texts, me, live)
@@ -2388,12 +2389,15 @@ def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(
                                        skills_from(texts, COMMUNAL) if communal_on else [], off))
     except AgentFsError:
         index = ""
-    return {"rules": comm.get("rules.md", ""),
+    import hold
+    waiting = hold.note(me)
+    return {**({"waiting": waiting} if waiting else {}),
+            "rules": comm.get("rules.md", ""),
             "defaults": comm.get("defaults.md", ""),
             "personality": own.get("personality.md", ""),
             "name": name, "roster": roster, "notes": notes or {},
             # Told only by a backend that loads no skills itself (Phase 13).
-            "skills": index}
+            "skills": index, **({"never": list(never)} if never else {})}
 
 
 def live_from_state() -> set[str] | None:
@@ -2799,7 +2803,7 @@ def parts(agent_id: str, cfg, live_ids=None) -> dict:
                 or (not mine_is_app and (not a.get("app") or a["id"] in reach))]
     return parts_from(snapshot()[1], me, name, live,
                       cfg.skills_off_for("" if me == MAIN else me),
-                      cfg.takes_communal(me), _notes_index(me))
+                      cfg.takes_communal(me), _notes_index(me), never=cfg.never_touch()[0])
 
 
 def _notes_index(me: str) -> dict:
@@ -2892,7 +2896,11 @@ PIECES = {
               "Told as rules for every agent. Nothing later in the prompt is said to override them."),
     "defaults": ("Defaults", "communal/defaults.md",
                  "Told that its own standing instructions win where the two differ."),
+    "never": ("Never touch", "Communal → Rules & defaults",
+              "Told to every agent. The Communal page says what holds them to it."),
     "name": ("Its name", "its name in the settings", "Told to every agent."),
+    "waiting": ("What waits for you", "built in",
+                "Only while a change to it waits for you to confirm it."),
     "personality": ("About it", "personality.md", "Who it is: its name and manner."),
     "instructions": ("Standing instructions", "instructions.md",
                      "From you, for every reply. They win over the communal defaults."),
@@ -2961,7 +2969,8 @@ def prompt(agent_id: str, cfg, live_ids=None) -> dict:
         name = spec["label"] if spec else me
     mine = [a for a in live if a["id"] == me or a["id"] in reach]
     parts_now = parts_from(snapshot()[1], me, name, mine,
-                           cfg.skills_off_for(aid), communal_on, _notes_index(me))
+                           cfg.skills_off_for(aid), communal_on, _notes_index(me),
+                           never=cfg.never_touch()[0])
     legacy = cfg["agentInstructions"] if me == MAIN else (spec or {}).get("instructions", "")
     told = type("Told", (_Told, Adapter), {
         "available": lambda self: True, "send": lambda self, text, session_id=None: iter(()),

@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+# The real grim, in the try-out's own window. A window is asked for by the
+# short name bin/hyprctl gave it; sway knows it by a longer one.
+if [[ ${1-} == -T ]]; then
+  full=$(jq -er --arg id "${2-}" 'first(.[] | select(.stableId == $id)) | .full' /run/try-host/windows) || {
+    echo "try: no such window" >&2; exit 1; }
+  set -- -T "$full" "${@:3}"
+fi
+exec /usr/bin/grim "$@"

@@ -222,10 +222,11 @@ def _card_s() -> float:
 
 
 #: How long to wait for the daemon: the card (and the line said with it), a
-#: question's two minutes, and room to spare. Below the tool timeout Codex is
+#: question's two minutes, twice for an agent on Antigravity (its place there may
+#: be taken, and the time to answer counts from when it is free), and room to spare. Below the tool timeout Codex is
 #: given (codex_config), which is worked out from these.
 CARD_S = _card_s()
-WAIT_S = {"ask_agent": CARD_S + 120.0 + 30.0,
+WAIT_S = {"ask_agent": CARD_S + 2 * 120.0 + 30.0,
           # A search reads every chat file once: well under a second at a
           # thousand chats (bench/FINDINGS.md §53). Nobody is asked.
           "chats_search": 30.0, "chats_read": 30.0}
@@ -741,11 +742,11 @@ def call(name: str, args: dict) -> str:
         if name == "notes_write":
             base = args.get("base")
             out = notes.write(target, _name(args), _text(args), base, reader=me(), author=me(),
-                              tainted=tainted, allowed=allowed)
+                              tainted=tainted, allowed=allowed, caller=caller_word())
             return (f"{'Made' if out['created'] else 'Saved'} {out['name']} in {where}; "
                     f"it is now at rev {out['rev']}.")
         out = notes.append(target, _name(args), _text(args), reader=me(), author=me(),
-                           tainted=tainted, allowed=allowed)
+                           tainted=tainted, allowed=allowed, caller=caller_word())
         return f"Added to {out['name']} in {where}; it is now at rev {out['rev']}."
     except notes.Stale as e:
         raise ToolError(f"Not saved: {e}") from None

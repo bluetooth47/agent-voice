@@ -124,6 +124,7 @@ Panel {
     voice.hudFloor = ({})
     voice.agentStops = ({})
     readout.dropAll()
+    voice.typedRefused = ""
   }
   onServiceActiveChanged: if (!serviceActive) forgetCards()
   // hudLayout: a card per agent, or the one readout. Anything but "single"
@@ -780,6 +781,11 @@ Panel {
   }
 
   property var typedQueue: []
+  property string typedRefused: ""
+  property string typedSendError: ""
+  // It goes when what it was about does.
+  onAppTypingChanged: typedSendError = ""
+  onTypeTargetChanged: typedSendError = ""
   function sendTyped(t) {
     // Only to an agent that is pickable now, and never to an application
     // agent while typing to one is refused (the daemon refuses it too).
@@ -787,10 +793,11 @@ Panel {
     // With the kind it is typed to ("main", "voice" or "app"): a queued line
     // is not sent once its recipient is no longer that kind (an application
     // agent's id taken by a voice agent before the queue drained).
+    voice.typedSendError = ""
     var to = voice.typeTarget || "main"
     var kind = to === "main" ? "main" : voice.isApp(to) ? "app" : "voice"
     voice.typedQueue = voice.typedQueue.concat([{ to: to, kind: kind, text: t }])
-    if (!typer.running) voice.sendNextTyped()
+    if (!typer.running && !typer.settling) voice.sendNextTyped()
     return true
   }
   function sendNextTyped() {
@@ -804,10 +811,14 @@ Panel {
     var kind = to === "main" ? "main" : voice.isApp(to) ? "app"
                : voice.agentKeys.indexOf(to) >= 0 ? "voice" : ""
     if (kind === "" || kind !== next.kind || (kind === "app" && voice.appTypingOff(to))) {
-      voice.note = "Not sent: that agent can't be typed to now."
+      voice.typedSendError = kind === "app" && voice.appTypingOff(to)
+                             ? "Not sent: " + voice.appTyping
+                             : "Not sent: that agent can't be typed to now."
       voice.sendNextTyped()
       return
     }
+    typer.err = ""
+    typer.launched = false
     typer.pending = next.text.replace(/[\r\n]+/g, " ")
     typer.command = ["agentvoice", "type", next.to, "--line"]
     typer.running = true
@@ -815,9 +826,24 @@ Panel {
   Process {
     id: typer
     property string pending: ""
+    property string err: ""
+    property bool launched: false
+    property bool settling: false
     stdinEnabled: true
-    onStarted: { write(typer.pending + "\n"); typer.pending = "" }
-    onExited: voice.sendNextTyped()
+    stderr: StdioCollector { onStreamFinished: typer.err = String(text).trim() }
+    onStarted: { launched = true; write(typer.pending + "\n"); typer.pending = "" }
+    onExited: function(code) { finish(code) }
+    onRunningChanged: if (!running && !launched) finish(-1)
+    function finish(code) {
+      settling = true
+      Qt.callLater(typer.settle, code)
+    }
+    function settle(code) {
+      settling = false
+      if (code !== 0)
+        voice.typedSendError = "Not sent: " + (typer.err || "agentvoice could not queue the line.")
+      voice.sendNextTyped()
+    }
   }
 
   // What the agent is pointed at, and how much it may do there. On the panel
@@ -973,6 +999,9 @@ Panel {
         voice.agentLive = (d.live && typeof d.live === "object") ? d.live : ({})
         voice.agentDetails = Array.isArray(d.crew) ? d.crew : []
         voice.readAppState(d)
+        voice.typedRefused = voice.vState !== "locked" && d.typed_refused
+                             && typeof d.typed_refused.text === "string" ? d.typed_refused.text : ""
+        if (voice.vState === "locked") voice.typedSendError = ""
         if (d.reply !== undefined) voice.lastReply = String(d.reply)
         // Only with a reply field: a payload that does not speak about the
         // exchange (a level update) must not blank the kept answer.
@@ -2562,6 +2591,17 @@ Panel {
               onClicked: voice.reviewRequest(voice.targetCard)
             }
           }
+        }
+        Text {
+          objectName: "popupTypedNote"
+          width: parent.width
+          visible: voice.serviceActive && voice.vState !== "locked" && text !== ""
+          text: voice.typedSendError || voice.typedRefused
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: voice.urgent
+          font.family: voice.fontFamily
+          font.pixelSize: Style.font.caption
         }
       }
 

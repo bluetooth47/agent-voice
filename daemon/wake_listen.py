@@ -69,7 +69,7 @@ from speech_text import (  # noqa: E402
     UNDO_S, Found, as_prompt, chat_command, command, find_command, heard_back,
     heard_last,
     is_full_stop, is_goodbye, is_handoff, is_stop_command, is_take_over,
-    is_guide_end, is_tour, is_undo, open_mic_command, pass_command, safe_for_terminal,
+    is_guide_end, is_tour, is_undo, make_displayable, open_mic_command, pass_command, safe_for_terminal,
 )
 from chats import RETENTIONS, ChatStore, replay_context  # noqa: E402
 import chats as chat_schema  # noqa: E402
@@ -91,6 +91,8 @@ import try_it  # noqa: E402
 import chat_names  # noqa: E402
 import sessions  # noqa: E402
 import runinfo  # noqa: E402
+import appservices  # noqa: E402
+import appturns  # noqa: E402
 import stats  # noqa: E402
 import launch_extras  # noqa: E402
 from runtime import (  # noqa: E402
@@ -498,6 +500,7 @@ def _gate_rates(cfg) -> tuple[float, float]:
 
 #: How long the HUD says a name was heard and not confirmed (master plan M22).
 WAKE_NOTE_S = 4.0
+TYPED_REFUSAL_S = 60.0
 #: ET: how long a Talk waits for the loop's wake branch when it cannot be
 #: taken at once: the person already speaking into a capture, an agent's
 #: reply being said, a turn on the run loop with no crew.
@@ -2012,7 +2015,9 @@ class Ticker:
     _END = object()
 
     def __init__(self, stream, every: float = 0.25, on_abandon=None,
-                 on_sentence=None) -> None:
+                 on_sentence=None, keep_layout: bool = False) -> None:
+        #: As the reply loop splits, or a sentence is rendered twice.
+        self._keep_layout = keep_layout
         self._queue: queue.Queue = queue.Queue()
         self._stop = threading.Event()
         self._every = every
@@ -2045,7 +2050,7 @@ class Ticker:
         try:
             if self._on_sentence is not None:
                 first = True
-                for sentence in sentences(forward()):
+                for sentence in sentences(forward(), keep_layout=self._keep_layout):
                     try:
                         self._on_sentence(sentence, first)
                     except Exception:
@@ -2658,6 +2663,7 @@ class Daemon:
         if locked == self.locked:
             return
         self.locked = locked
+        appservices.locked(bool(locked))
         if locked:
             self.drop_talk("the screen locked")             # ET
             self._undo = None           # phase M4: a lock ends the chance
@@ -2739,6 +2745,7 @@ class Daemon:
         if cmd not in ("lock", "unlock"):
             return False
         self.locked = cmd == "lock"
+        appservices.locked(self.locked)
         if self.locked:
             self.drop_talk("the screen locked")             # ET
             self._undo = None           # phase M4: a lock ends the chance
@@ -3289,6 +3296,7 @@ class Daemon:
             crew = self.cfg.crew()
         except Exception:
             crew = None
+        never = self.cfg.never_touch()[0]
         for p in [main, *self.crew.values()]:
             agent = p.agent
             if agent is None or p.busy or not hasattr(agent, "preamble"):
@@ -3300,7 +3308,8 @@ class Daemon:
                 # An application agent is told only what its approved files
                 # say: no communal rules, no folder, and no roster, since it
                 # reaches nobody (G1 item 22 rows 4 and 31).
-                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False)
+                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False,
+                                          never=never)
             else:
                 reach = crew.reach(fid) if crew is not None else {}
                 mine = [a for a in live if a["id"] == fid or a["id"] in reach]
@@ -3312,7 +3321,7 @@ class Daemon:
                     index = (getattr(agent, "parts", None) or {}).get("notes") or {}
                 want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
                                           self.skills_off_for(p), self.takes_communal(p),
-                                          index)
+                                          index, never=never)
             if getattr(agent, "parts", None) == want:
                 continue
             try:
@@ -3558,15 +3567,17 @@ class Daemon:
         """The oldest message from `agentvoice type`, as (agent id, text,
         chat id). The chat id is "" unless the message was sent into a saved
         chat (`--chat`, the Chats page's composer): then it follows the agent
-        id on the first line.
+        id on the first line. The optional `literal` and `id=...` fields
+        follow it and are consumed by handle_typed().
 
         A folder of files rather than the command file: a message can be any
         length and hold anything, and a command read by the lock poll in the
         middle of a reply would be lost. Each file is the agent id on its
         first line and the text after it, written privately and renamed into
-        place by the CLI, which takes the text on stdin -- argv is readable
+        place by the CLI. The text comes from stdin because argv is readable
         by every account through /proc.
         """
+        self._typed_options = (False, "")
         now = time.time()
         if now - getattr(self, "_typed_polled", 0.0) < 0.2:
             return None
@@ -3585,13 +3596,14 @@ class Daemon:
             except OSError:
                 continue
             head, _, body = raw.decode("utf-8", "replace").partition("\n")
-            agent_id, _, chat_id = head.strip().partition(" ")
-            if agent_id and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", agent_id):
-                continue
-            if chat_id and not re.fullmatch(r"[0-9a-f]{16}", chat_id):
+            header = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,47})?(?: ([0-9a-f]{16}))?"
+                                  r"( literal)?(?: id=([0-9a-fA-F]{16}))?", head.strip())
+            if header is None:
                 continue
             text = " ".join(body.split())[:TYPED_MAX]
             if text:
+                agent_id, chat_id, literal, message_id = header.groups("")
+                self._typed_options = (bool(literal), message_id)
                 return agent_id, text, chat_id
         return None
 
@@ -3599,7 +3611,10 @@ class Daemon:
                      chat_id: str = "") -> None:
         """A typed message, sent the way a transcript would be. With
         `chat_id`, into that saved chat: continued first if it is not the
-        agent's current one, or the message is refused and nothing is sent."""
+        agent's current one, or the message is refused and nothing is sent.
+        Literal lines go directly to the selected agent's turn."""
+        literal, message_id = getattr(self, "_typed_options", (False, ""))
+        self._typed_options = (False, "")
         if self.locked or self.yielded:
             print(f"  {DIM}(typed message dropped: the microphone is "
                   f"{'locked' if self.locked else 'lent out'}){OFF}", flush=True)
@@ -3618,7 +3633,7 @@ class Daemon:
             print(f"  {YEL}typed message for an agent that is not here{OFF}",
                   flush=True)
             return
-        if is_app(p) and self._typing_refused(p):
+        if is_app(p) and self._typing_refused(p, message_id):
             # G1 item 14, its interim rule (ii): refused while an agent here
             # runs with no permission hook, which could type as the person.
             # Listening off or on, a typed line reaches it otherwise.
@@ -3631,18 +3646,25 @@ class Daemon:
         else:
             print(f"  {GRN}⌨ typed{OFF}", flush=True)
         last = {**_empty_turn(), "transcript": text, "typed": True}
-        if is_full_stop(text):
+        if literal:
+            # The turn keeps this when it waits behind another task.
+            last["literal"] = True
+            p.open_turn = False
+        full_stop = not literal and is_full_stop(text)
+        if not crew or full_stop:
+            self.clear_typed_refusal()
+        if full_stop:
             self.full_stop()
         elif crew:
-            self._send(p, text, last, {}, typed=True)
-        elif is_stop_command(text):
+            self._send(p, text, last, {}, typed=True, message_id=message_id)
+        elif not literal and is_stop_command(text):
             self.silence()
         else:
             with self._as(p):
                 self._here.typed = True
                 try:
                     self._interrupt.clear()     # a stop for the turn before
-                    if not self.voice_command(self._main, text):
+                    if literal or not self.voice_command(self._main, text):
                         self.answer(text, last)
                 finally:
                     self._here.typed = False
@@ -5774,11 +5796,10 @@ class Daemon:
         `text` is then taken as a command: it is the request.
         """
         clock = dict(clock or {})
-        # The turn an agent takes by itself about a result it was given.
-        # Told by its text, never by a mark in `last`: a readout's payload
-        # is carried from turn to turn, and the person's words must never be
-        # taken for one of these.
-        unasked = text == announce.FINISH_PROMPT
+        # A turn about a result an agent was given uses a fixed prompt.
+        # A literal line can contain those same words as a user request.
+        literal = last.get("literal", False)
+        unasked = not literal and text == announce.FINISH_PROMPT
         tail_ms = self.cfg.get_int("echoTailMs")
         # Where this turn's state goes: the state file, or -- beside the run
         # loop -- this agent's own line, which the daemon combines with the
@@ -5808,7 +5829,7 @@ class Daemon:
                 return
             if not text:
                 return
-        elif not unasked and self.chat_turn(text, last, out, tail_ms):
+        elif not literal and not unasked and self.chat_turn(text, last, out, tail_ms):
             return
         persona = self._persona()
         persona.tool_started = False        # multi-agent M1: this turn's own
@@ -5863,6 +5884,21 @@ class Daemon:
             prompt = OPEN_MIC_PREAMBLE + prompt
         persona.replay = ""
         reply_parts: list[str] = []
+        app = is_app(persona)
+        failure_display = None
+
+        def reply_text():
+            if not app:
+                return " ".join(reply_parts)
+            # Pieces carry their own layout; a tool call between two leaves
+            # none, and they must not run together.
+            joined = ""
+            for part in reply_parts:
+                if joined and not joined[-1].isspace() and not part[:1].isspace():
+                    joined += " "
+                joined += part
+            return make_displayable(joined)
+
         thinking_parts: list[str] = []
         unsaid: list[str] = []
         ttft = None
@@ -5947,7 +5983,8 @@ class Daemon:
                 # working limit from its first line; nobody is waiting on it.
                 with contextlib.suppress(AttributeError):
                     self.agent.unattended = persona.task is not None
-                stream = self.agent.send(prompt, self.session_id)
+                stream = appturns.watched(self.agent, self.agent.send(prompt, self.session_id),
+                                          self.cfg)
                 if self._interrupt.is_set():
                     # Looked at after send(), whose body has not run yet: a
                     # stop before this starts nothing, and one after it is
@@ -5955,9 +5992,11 @@ class Daemon:
                     stream = iter(())
                 if narr is not None or announcing or prefetch is not None:
                     ticker = Ticker(stream, on_abandon=getattr(self.agent, "cancel", None),
-                                    on_sentence=ahead if prefetch is not None else None)
+                                    on_sentence=ahead if prefetch is not None else None,
+                                    keep_layout=app)
                     stream = ticker
-                for sentence in sentences(tap(stream)):
+                for piece in sentences(tap(stream), keep_layout=app):
+                    sentence = piece.strip()
                     # Checked before the sentence is recorded, so the transcript
                     # in the panel is what was actually said out loud rather than
                     # what the agent had written by the time it was stopped.
@@ -5983,7 +6022,7 @@ class Daemon:
                     clock.setdefault("first_sentence", time.time())
                     if speech_is_logged(self.cfg.get_bool("logSpeech")):
                         print(f"  {CYA}{safe_for_terminal(sentence)}{OFF}", flush=True)
-                    reply_parts.append(sentence)
+                    reply_parts.append(piece)
                     # Published per sentence rather than once at the end. The answer
                     # used to reach the state file only after the last word was
                     # spoken, which is the moment the readout starts counting down
@@ -5992,7 +6031,7 @@ class Daemon:
                     # out, not before: put up first, the text sat on screen for
                     # as long as Piper took to render it, one to three seconds
                     # with a high voice, and read as the voice lagging behind.
-                    last["reply"] = " ".join(reply_parts)[:REPLY_MAX]
+                    last["reply"] = reply_text()[:REPLY_MAX]
                     if silent:
                         out.publish(out.current, **last)
                     elif self.speaker and (held_rest or quiet == "yield"):
@@ -6054,6 +6093,7 @@ class Daemon:
             out.publish("listening", **_empty_turn())
             return
 
+        reply = reply_text()
         if self._interrupt.is_set():
             # Killing the agent mid-stream usually surfaces as an error. It is
             # not one, and announcing it would talk over the user who just
@@ -6092,15 +6132,16 @@ class Daemon:
             # it" only for one (its spec says so), and "the audit log says
             # why" only where a line was written: Claude Code's adapter writes
             # one for each refusal of an application agent's launch or turn.
-            app = is_app(persona)
             program = getattr(self.agent, "name", "")
             explained = failure.spoken(kind, program, error,
                                        label=(persona.label or persona.id) if app else None,
                                        app=app, audited=app and program == "claude")
-            if not reply_parts:
-                # On the panel too, where the reply would have been: a turn
-                # that failed silently on screen reads as one still running.
-                reply_parts.append(explained)
+            # Keep the explanation visible even after a long partial reply.
+            partial = reply[:REPLY_MAX - len(explained) - 1].rstrip()
+            failure_display = f"{partial} {explained}" if partial else explained
+            reply = f"{reply} {explained}" if reply else explained
+            last["reply"] = failure_display
+            out.publish(out.current, **last)
             # Inside a try of its own: this is the apology for a turn that
             # already went wrong, and the speaker is one of the things that
             # can be wrong. A PortAudio failure here was caught above as an
@@ -6119,8 +6160,7 @@ class Daemon:
             # is over and the floor is yours.
             self.chime("done", f"a {time.time() - t0:.0f}s turn ended")
 
-        reply = " ".join(reply_parts)
-        last["reply"] = reply[:REPLY_MAX]
+        last["reply"] = (failure_display if failure_display is not None else reply)[:REPLY_MAX]
         if unsaid and not self._interrupt.is_set():
             # collab: a task finished behind a lock; what it did not get to
             # say waits, and only that. Multi-agent M9: and any turn whose
@@ -6199,7 +6239,7 @@ class Daemon:
         p.turn_error = kind
         # collab: a task turn records the user's request, not the transcript
         # and brief that were put ahead of it.
-        unasked = heard == announce.FINISH_PROMPT       # nobody said that
+        unasked = not last.get("literal") and heard == announce.FINISH_PROMPT
         heard = "" if unasked else p.task_heard or heard
         self.save_chat(heard, reply, kind=kind, stopped=stopped, new=new,
                        thinking=thinking, began=began,
@@ -6216,7 +6256,7 @@ class Daemon:
             "agent": who,
             "agent_id": agent_id,
             "transcript": heard,
-            "reply": reply[:REPLY_MAX],
+            "reply": last.get("reply", reply)[:REPLY_MAX],
             "error": kind,
             "stopped": bool(stopped),
             "new": bool(new),
@@ -7360,17 +7400,34 @@ class Daemon:
             return bool(cwd) and str(cwd) != str(app_work_root() / p.id)
         return bool(cwd) and str(cwd) != str(project_dir(folder))
 
-    def _typing_refused(self, p) -> bool:
+    def _typing_refused(self, p, message_id: str = "") -> bool:
         """Whether a typed line for application agent `p` is refused now
         (G1 item 14 (ii)); when it is, said on the HUD and in the journal."""
         why = self.app_typing_refusal(p.id)
         if not why:
             return False
         print(f"  {YEL}typed message for “{p.label}” not sent: {why}{OFF}", flush=True)
-        self._wake_note = (f"{p.label}: not sent — {why}", time.time() + WAKE_NOTE_S)
+        now = time.time()
+        text = f"{p.label}: not sent — {why}"
+        refusal = {"at": now, "text": text}
+        if message_id:
+            refusal["id"] = message_id
+        self._typed_refusal = refusal
+        self._wake_note = (text, now + WAKE_NOTE_S)
         if getattr(self, "_mic_shown", None) is not None:
             self._recompose()
         return True
+
+    def clear_typed_refusal(self) -> bool:
+        if getattr(self, "_typed_refusal", None) is None:
+            return False
+        self._typed_refusal = None
+        return True
+
+    def expire_typed_refusal(self) -> bool:
+        refusal = getattr(self, "_typed_refusal", None)
+        return bool(refusal and time.time() - refusal["at"] >= TYPED_REFUSAL_S
+                    and self.clear_typed_refusal())
 
     def app_typing_refusal(self, target: str = "") -> str:
         """Config.app_typing_refusal, read fresh; a reading that fails
@@ -7462,7 +7519,7 @@ class Daemon:
         if word == PERSON_CALLER:
             return None
         try:
-            if self.cfg.caller_refusal(word):
+            if self.cfg.caller_refusal(word, p.id):
                 return None
         except Exception:               # noqa: BLE001 -- unreadable: no side turn
             return None
@@ -8079,7 +8136,9 @@ class Daemon:
         if not program:
             p.problem = "no program can run it (the program chosen for it is not one)"
             return
-        why = appagents.program_refusal(app_needs(spec), program, "person", spec["level"])
+        settings = spec.get("settings") or {}
+        why = appagents.program_refusal(app_needs(spec), program, "person", spec["level"]) \
+            or settings.get("why") or appagents.rules_refusal(program, settings.get("rules") or ())
         if why:
             p.problem = why
             return
@@ -8169,7 +8228,11 @@ class Daemon:
                 "chatSearch",
                 # G1 item 24: only whose wake phrase is listened for, which
                 # the wake engine and the routing read; the agent is the same.
-                "listen")
+                "listen",
+                # What the person chose for an application agent: read fresh
+                # by its launch check before every turn, which lets a warm
+                # process started on an older revision go.
+                "settings")
         same = {k: v for k, v in spec.items() if k not in kept}
         was = {k: v for k, v in old.items() if k not in kept}
         if same == was and p.agent is not None:
@@ -8400,6 +8463,7 @@ class Daemon:
         agents may be another agent's; the microphone's own state is kept
         apart in `_mic_shown`, and each agent's activity is its own.
         """
+        import hold
         mic = self._mic_shown[0] if self.crew_mode else str(payload.get("state", "off"))
         hearing = mic in ("capture", "transcribing", "followup")
         who = str(payload.get("who", "") or "")
@@ -8434,6 +8498,7 @@ class Daemon:
             "for": self.collab.working_for(main) if main.busy else "",
             "hearing": hearing and who in ("", main.id),
             "problem": "" if program else (payload.get("posture") or ""),
+            "waits": hold.seen_waiting("main"),
         }]
         unheard = dict(getattr(self.pipe, "unheard", {}) or {})
         agents = getattr(self.cfg, "agents", None)
@@ -8455,6 +8520,7 @@ class Daemon:
                 "for": self.collab.working_for(p) if p is not None and p.busy else "",
                 "hearing": hearing and who == spec["id"],
                 "problem": unheard.get(name, "") or (p.problem if p is not None else ""),
+                "waits": hold.seen_waiting(spec["id"]),
             })
         return out
 
@@ -8543,6 +8609,9 @@ class Daemon:
         dropped = self.talk_dropped_field() if hasattr(self, "_talk_lock") else {}
         if dropped:
             extra = {**extra, "talk_dropped": dropped}
+        refusal = getattr(self, "_typed_refusal", None)
+        if refusal:
+            extra = {**extra, "typed_refused": refusal}
         fields = self.collab.fields()
         if fields["tasks"] or fields["collab"]:
             extra = {**extra, **fields}
@@ -9124,7 +9193,8 @@ class Daemon:
     def _send(self, p: Persona, text: str, last: dict, clock: dict,
               open_turn: bool = False, typed: bool = False,
               heard_at: float | None = None, kind: str = "",
-              woken: Persona | None = None, confirmed: bool = True) -> None:
+              woken: Persona | None = None, confirmed: bool = True,
+              message_id: str = "") -> None:
         """Route what was said and hand it to an agent.
 
         One utterance has one recipient, by `mic_floor.recipient` (M7's
@@ -9142,22 +9212,24 @@ class Daemon:
         follow-up window whose prompt had the agents' names (multi-agent
         M7b), where a bare name moves nothing and says so (`_bare_name`).
         """
-        # Only the agents whose wake phrase is listened for (G1 item 24): a
-        # name said aloud never reaches one with listening off; typing to
-        # it goes by its id (handle_typed).
-        names = {q.name: q for q in self.personas() if q.name and listened(q)}
-        name, rest = route(text, names)
-        named = names[name] if name else None
-        target = mic_floor.recipient(named, None if typed else woken,
-                                     typed or confirmed, p)
-        if target is None:
-            # M7 rule 4: not handed to the floor holder. The notice says why.
-            print(f"  {DIM}(heard {woken.label or 'a name'}, not confirmed — "
-                  f"nothing sent){OFF}", flush=True)
-            self._note_unconfirmed(woken.label or (woken.name or "").title())
-            return
-        p = target
-        if typed and is_app(p) and self._typing_refused(p):
+        literal = typed and last.get("literal", False)
+        name, rest, named = "", text, None
+        if not literal:
+            # Only the agents whose wake phrase is listened for (G1 item 24).
+            # A typed line can still reach one by id (handle_typed).
+            names = {q.name: q for q in self.personas() if q.name and listened(q)}
+            name, rest = route(text, names)
+            named = names[name] if name else None
+            target = mic_floor.recipient(named, None if typed else woken,
+                                         typed or confirmed, p)
+            if target is None:
+                # M7 rule 4: not handed to the floor holder. The notice says why.
+                print(f"  {DIM}(heard {woken.label or 'a name'}, not confirmed — "
+                      f"nothing sent){OFF}", flush=True)
+                self._note_unconfirmed(woken.label or (woken.name or "").title())
+                return
+            p = target
+        if typed and is_app(p) and self._typing_refused(p, message_id):
             # G1 item 14 (ii) wherever a typed line ends up: one typed to
             # the main agent and routed here by name is refused too.
             return
@@ -9175,20 +9247,21 @@ class Daemon:
                 else:
                     self._bare_name(p, heard_at, kind)
                 return
-        if self.guide_persona() is not None and is_guide_end(text):
-            self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
-            return
-        if is_full_stop(text):
-            self.full_stop()
-            return
-        if is_stop_command(text):
-            self.stop_agent(p)
-            return
-        if name and not typed and not self._name_heard_back(name, heard_at):
-            # Named on the open microphone: it is that agent's now.
-            self.address_floor(p, "talk" if kind == "talk" else "name")
-        if self.voice_command(p, text):
-            return
+        if not literal:
+            if self.guide_persona() is not None and is_guide_end(text):
+                self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
+                return
+            if is_full_stop(text):
+                self.full_stop()
+                return
+            if is_stop_command(text):
+                self.stop_agent(p)
+                return
+            if name and not typed and not self._name_heard_back(name, heard_at):
+                # Named on the open microphone: it is that agent's now.
+                self.address_floor(p, "talk" if kind == "talk" else "name")
+            if self.voice_command(p, text):
+                return
         # Phase M4: a command inside the sentence. Never in a typed one.
         said = None if typed else self.sentence_command(p, text, last, heard_at)
         if said is not None:
@@ -9382,6 +9455,8 @@ class Daemon:
                   f"{p.next_request.behind or 'another agent'}: this waits for "
                   f"it{', replacing the one before' if older is not None else ''})"
                   f"{OFF}", flush=True)
+            if typed:
+                self.clear_typed_refusal()
             self._recompose()
             return True
         stops = getattr(self, "_stop_keys", 0)
@@ -9408,6 +9483,8 @@ class Daemon:
                 print(f"  {YEL}agent “{p.label}” is no longer set up; "
                       f"not sending{OFF}", flush=True)
                 return False
+        if typed:
+            self.clear_typed_refusal()
         p.interrupt.clear()
         p.follow_up = False
         p.ends_pending = False      # phase M4: about the turn before this one
@@ -9415,7 +9492,7 @@ class Daemon:
         p.tool_started = False      # multi-agent M1: likewise
         p.voice_cut = False         # multi-agent M6: a new turn has a voice
         p.cut_shown = False         # and its card loses the last one's mark
-        if text == announce.FINISH_PROMPT:
+        if not last.get("literal") and text == announce.FINISH_PROMPT:
             p.unasked = getattr(p, "unasked", 0) + 1
         elif p.task is None:
             p.unasked = 0           # the person is here: it may speak up again
@@ -9834,6 +9911,10 @@ class Daemon:
             # and a wake inside that started Claude on the old preamble
             # (Phase 11 review).
             self.refresh()
+            # What application agents have running beside their turns: the
+            # index, the watches (appservices), on a thread of their own.
+            appservices.start(self)
+            appservices.locked(self.locked)
             threading.Thread(target=self._watch_quiet, name="quiet", daemon=True).start()
             last_poll = last_lock_poll = time.time()
             # Push-to-talk: the key decides both ends of the turn, so the
@@ -10011,7 +10092,7 @@ class Daemon:
                     # Master plan M22: "heard, not confirmed" ends on time,
                     # here for the readout's reason; and M27's note with it.
                     if self.expire_wake_note() | self.expire_announce_note() \
-                            | self._mic_floor.expire_woken():
+                            | self._mic_floor.expire_woken() | self.expire_typed_refusal():
                         self._recompose()
 
                 if crew:
@@ -11103,6 +11184,11 @@ def main() -> int:
         daemon.cards.on_up = card_up
         # ET: a Talk on a chip, once the desk has taken it from the popup.
         daemon.cards.on_talk = daemon.request_talk
+        # And a change to an application agent's settings, once it has taken it
+        # from the settings page.
+        import appsettings
+        daemon.cards.on_change = lambda agent_id, line: appsettings.change(
+            agent_id, line.encode("utf-8"), "page")
         # Only for the live loop: a simulated turn has no room to chime into.
         # Built whether or not the setting is on, because it can be switched
         # on while running; rendering the three sounds costs a few ms.
@@ -11113,6 +11199,7 @@ def main() -> int:
         return 0
     finally:
         state.clear()
+        appservices.stop()
         # W5: a Guide running when the service stops ends here, so its
         # folder goes and the summary says why.
         try:

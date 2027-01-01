@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import colorsys
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -185,3 +186,26 @@ def test_both_surfaces_pass_the_background_they_draw_on():
     assert "color: Commons.Color.tooltip.background" in card
     settings = (ROOT / "Settings.qml").read_text()
     assert "return AgentTint.agentTint(id, accent, background)" in settings
+
+
+@needs_node
+def test_primary_buttons_and_slider_selections_read_on_the_theme_accent():
+    button = (ROOT / "ui" / "AppButton.qml").read_text()
+    slider = (ROOT / "ui" / "parts" / "SliderPart.qml").read_text()
+    ink = re.search(r"^  foreground: (.*)$", button, re.M).group(1)
+    selection = re.search(r"^        selectedTextColor: (.*)$", slider, re.M).group(1)
+    pairs = [[rgb(accent), rgb(background)] for accent, background in THEMES.values()]
+    src = TINT.read_text().removeprefix(".pragma library") + f"""
+var Qt = {{rgba: function(r, g, b) {{ return {{r: r, g: g, b: b}}; }}}};
+var AgentTint = {{readableInk: readableInk}};
+var pairs = {json.dumps(pairs)};
+console.log(JSON.stringify(pairs.map(function(pair) {{
+  var tint = Qt.rgba(...pair[0]), ground = Qt.rgba(...pair[1]);
+  var Commons = {{Color: {{background: ground}}}};
+  var button = {{accent: tint}}, selectionColor = tint, primary = true;
+  return [{ink}, {selection}].map(function(c) {{ return [c.r, c.g, c.b]; }});
+}})));
+"""
+    out = subprocess.run([NODE], input=src, capture_output=True, text=True, timeout=30, check=True)
+    for theme, (fill, _), colors in zip(THEMES, pairs, json.loads(out.stdout)):
+        assert min(ratio(color, fill) for color in colors) >= AA, theme
