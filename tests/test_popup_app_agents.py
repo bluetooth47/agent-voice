@@ -572,7 +572,7 @@ def test_each_application_chip_is_its_own_agent():
 def test_a_focused_agent_may_be_typed_to_while_the_others_may_not():
     """The daemon excepts it by id (`app_typing_ok`). Mutation: drop the
     appTypingOk test in appTypingOff and its field is refused too."""
-    state = json.loads(live([APP, WEB], typing="typing is off while Web agent runs on agy"))
+    state = json.loads(live([APP, WEB], typing="typing is off while Web agent runs on Antigravity"))
     state["app_typing_ok"] = ["web-agent", 3]
     got = js.run(f"""
 read({json.dumps(state)});

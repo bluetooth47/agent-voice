@@ -2065,6 +2065,9 @@ class Config:
         if not unguarded:
             return ""
         who, program = unguarded[0]
+        from agentfs import PROGRAM_LABELS
+        if PROGRAM_LABELS.get(program) == "Antigravity":
+            program = "Antigravity"
         more = f" (and {len(unguarded) - 1} more)" if len(unguarded) > 1 else ""
         return (f"typing to an application agent is off while {who}{more} runs on {program}, "
                 f"which has no permission hook and could type to it as you; speak to it "

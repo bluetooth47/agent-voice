@@ -315,7 +315,7 @@ def test_typing_beside_an_agent_in_the_closed_box(world, monkeypatch, boxed_here
     assert cfg.app_typing_refusal("web-agent") == ""
     why = cfg.app_typing_refusal("file-agent")
     assert cfg.app_typing_refusal() == why
-    assert why == "" if boxed_here else "agy" in why and "Web" in why
+    assert why == "" if boxed_here else "Antigravity" in why and "Web" in why
 
 
 @pytest.mark.parametrize("program", ["agy", "codex", "gemini", "copilot"])
@@ -330,7 +330,8 @@ def test_the_box_is_no_excuse_for_a_main_or_voice_agent(world, monkeypatch, who,
                                "agent": program if who == "voice" else "claude"}])
     put(world, model={"program": "agy"})
     approve(world)
-    assert program in runtime.Config().app_typing_refusal()
+    said = "Antigravity" if program == "agy" else program
+    assert f"runs on {said}," in runtime.Config().app_typing_refusal()
 
 
 def test_the_box_is_known_to_work_only_as_it_was_tried(monkeypatch, tmp_path):

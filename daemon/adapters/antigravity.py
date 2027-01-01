@@ -221,12 +221,12 @@ class Antigravity(Adapter):
     def why_unavailable(self) -> str:
         if not installed("agy"):
             return not_installed("agy")
-        return "agy is not signed in — run: agy"
+        return "Antigravity is not signed in — run: agy"
 
     def posture(self, level: str) -> str:
         if level == "trusted":
             return "trusted — never asks, not confined to the project"
-        return "asks before commands and edits — agy decides which tools those are"
+        return "asks before commands and edits — Antigravity decides which tools those are"
 
     def prompt_line(self, text: str) -> str:
         """The turn, as one NDJSON message for `--input-format stream-json`.
@@ -575,7 +575,7 @@ class Antigravity(Adapter):
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, bufsize=1)
         except OSError as e:
-            yield Chunk(error=f"could not start agy: {e}")
+            yield Chunk(error=f"could not start Antigravity: {e}")
             return
         self._launched(argv, proc)          # phase M16: Agents → Advanced
         feed(proc, self.prompt_line(text))
@@ -618,7 +618,7 @@ class Antigravity(Adapter):
                     payload = candidate
             proc.wait()
             if dog.fired:
-                yield Chunk(error=f"agy stopped responding after {dog.idle_s:.0f}s")
+                yield Chunk(error=f"Antigravity stopped responding after {dog.idle_s:.0f}s")
                 return
         finally:
             dog.stop()
@@ -631,7 +631,7 @@ class Antigravity(Adapter):
                     pass
 
         if not payload:
-            yield Chunk(error="agy returned nothing this adapter could read")
+            yield Chunk(error="Antigravity returned nothing this adapter could read")
             return
 
         conversation = str(payload.get("conversation_id") or "")
@@ -640,7 +640,7 @@ class Antigravity(Adapter):
 
         # Never the exit code: agy exits 0 on authentication failure.
         if str(payload.get("status", "")).upper() != "SUCCESS":
-            yield Chunk(error=str(payload.get("error") or "agy failed the turn"))
+            yield Chunk(error=str(payload.get("error") or "Antigravity failed the turn"))
             return
 
         response = str(payload.get("response") or "").strip()
@@ -685,7 +685,7 @@ class Antigravity(Adapter):
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, bufsize=1)
         except OSError as e:
-            yield Chunk(error=f"could not start agy: {e}")
+            yield Chunk(error=f"could not start Antigravity: {e}")
             return
         self._launched(argv, proc)
         if box is not None:
@@ -709,7 +709,7 @@ class Antigravity(Adapter):
             # A pipe that broke under us: the process is gone or going. The
             # reading side reports how; a stop says nothing.
             if not self._cancelled:
-                yield Chunk(error="agy stopped before the turn ended")
+                yield Chunk(error="Antigravity stopped before the turn ended")
         finally:
             dog.stop()
             # The process first, then its pipes: closing stderr while the
@@ -760,7 +760,7 @@ class Antigravity(Adapter):
                 return
             sid = made.get("sessionId")
             if not isinstance(sid, str) or not sid:
-                yield Chunk(error="agy started no conversation")
+                yield Chunk(error="Antigravity started no conversation")
                 return
         yield Chunk(session_id=sid)
         if self.model:
@@ -802,9 +802,9 @@ class Antigravity(Adapter):
                 if self._cancelled:
                     return None
                 if dog.fired:
-                    yield Chunk(error=f"agy stopped responding after {dog.idle_s:.0f}s")
+                    yield Chunk(error=f"Antigravity stopped responding after {dog.idle_s:.0f}s")
                 else:
-                    yield Chunk(error="agy stopped before the turn ended")
+                    yield Chunk(error="Antigravity stopped before the turn ended")
                 return None
             msg = _parse(line)
             if msg is None:
@@ -928,7 +928,7 @@ class Antigravity(Adapter):
         shown, cut = summary[:400], max(0, len(summary) - 400)
         if cut:
             shown += f"… (+{cut} more characters, {summary.count(chr(10)) + 1} lines)"
-        return {"tool": str(call.get("name") or call.get("kind") or "agy tool"),
+        return {"tool": str(call.get("name") or call.get("kind") or "Antigravity tool"),
                 "who": self.named,
                 "label": self._label(),
                 # Who asked an application agent for this; the desk makes the
@@ -997,7 +997,7 @@ def _parse(line: str) -> dict | None:
 def _error_text(error, method: str) -> str:
     if isinstance(error, dict) and isinstance(error.get("message"), str) and error["message"]:
         return error["message"]
-    return f"agy refused {method}"
+    return f"Antigravity refused {method}"
 
 
 def _box_error(proc, said) -> str:
