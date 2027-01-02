@@ -7,6 +7,9 @@
 #                      (waits for the daemon to go idle first; see --wait)
 #     --no-install     do not run the installer, and do not ask
 #     --wait SECONDS   how long --install waits for an idle daemon (default 300)
+#     --quick          for a small change to the settings pages: every static
+#                      check, but only the tests about what changed. Refused
+#                      when anything else differs from what is deployed
 #     --dry-run        every refusal check, then say what would happen; no
 #                      check run, no fetch, no checkout
 #
@@ -29,6 +32,10 @@
 #   4. runs ./bin/agentvoice-check on exactly that commit, in a fresh worktree
 #      outside the plugins folder (and with TMPDIR outside it), strict (no
 #      skipped tests, qmllint present), and refuses a red one;
+#      With --quick only the tests that name a changed file run, and the
+#      few about every page, and only while everything that differs from the
+#      deployed commit is in quick_ok below: nothing the daemon, the hook, the
+#      installer or the root QML (the permission card) is made of;
 #   5. takes a lock, checks again that the plugin folder has not moved or been
 #      edited meanwhile, fetches the commit into its repository (only .git/ is
 #      written, which the watcher ignores) and checks it out detached;
@@ -59,7 +66,7 @@ SCRATCH="${XDG_CACHE_HOME:-$HOME/.cache}/agentvoice-deploy"
 die() { echo "agentvoice-deploy: $*" >&2; exit 1; }
 say() { echo "agentvoice-deploy: $*"; }
 
-install=ask wait_s=300 dry=0 want=HEAD
+install=ask wait_s=300 dry=0 quick=0 want=HEAD
 while (($#)); do
   case $1 in
     --install) install=yes ;;
@@ -69,7 +76,8 @@ while (($#)); do
       [[ ${1:-} =~ ^[0-9]{1,5}$ ]] || { echo "agentvoice-deploy: --wait takes whole seconds" >&2; exit 2; }
       wait_s=$((10#$1)) ;;
     --dry-run) dry=1 ;;
-    -h|--help) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --quick) quick=1 ;;
+    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "agentvoice-deploy: unknown option $1" >&2; exit 2 ;;
     *) want=$1 ;;
   esac
@@ -146,6 +154,30 @@ fi
 [[ "$(manifest_id "$ROOT" "$sha")" == "$PLUGIN_ID" ]] || ((dry)) ||
   die "${sha:0:12} is not a commit of the $PLUGIN_ID plugin"
 
+# --quick: what differs from the deployed commit, every file of it named here.
+quick_ok() {
+  case $1 in
+    */../*|*$'\n'*) return 1 ;;
+    pages/*/*|ui/*/*|tests/*/*) return 1 ;;
+    pages/*.qml|ui/*.qml|tests/test_*.py|docs/*.md|README.md|CHANGELOG.md|CLAUDE.md) return 0 ;;
+    bin/agentvoice-deploy|bin/agentvoice-check) return 0 ;;   # the developer's own tools
+  esac
+  return 1
+}
+changed=()
+if ((quick)); then
+  for c in "$prev" "$sha"; do
+    git -C "$ROOT" cat-file -e "$c^{commit}" 2>/dev/null ||
+      die "--quick needs ${c:0:12} in the clone to compare with; deploy without it"
+  done
+  while IFS= read -r -d '' f; do changed+=("$f"); done \
+    < <(git -C "$ROOT" diff --name-only --no-renames -z "$prev" "$sha")
+  ((${#changed[@]})) || die "--quick: nothing differs from ${prev:0:12}, the deployed commit"
+  for f in "${changed[@]}"; do
+    quick_ok "$f" || die "--quick is for the settings pages, and $f changed too; deploy without it"
+  done
+fi
+
 say "deploy ${sha:0:12} ($(git -C "$ROOT" log -1 --format=%s "$sha" 2>/dev/null || echo '?'))"
 say "into   $PLUGIN$([[ $target != "$PLUGIN" ]] && echo " -> $target")"
 say "was    ${prev:0:12}"
@@ -182,7 +214,24 @@ fi
 # text, so a long TMPDIR turns them red (test_tools_skills, found in M0).
 tmp="${TMPDIR:-/tmp}"
 inside "$tmp" "$PLUGINS" && tmp="$wt.tmp"
-(cd "$wt" && TMPDIR="$tmp" AGENTVOICE_STRICT=1 AGENTVOICE_PYTHON="$py" AGENTVOICE_BOX= \
+# The tests for --quick, one a line: each changed test, each that names a
+# changed file, and the ones about every page. Empty means the whole suite, and
+# is always set, so nothing inherited narrows a full deploy.
+only=""
+if ((quick)); then
+  only="$(cd "$wt" && {
+    for f in "${changed[@]}"; do
+      if [[ $f == tests/* ]]; then [[ ! -f $f ]] || echo "$f"; fi
+      n="${f##*/}"
+      grep -lF -e "${n%.qml}" tests/test_*.py || true
+    done
+    for n in settings_pages settings_search keyboard confirms fix_pages ui_plan_pages; do
+      [[ ! -f tests/test_$n.py ]] || echo "tests/test_$n.py"
+    done; } | LC_ALL=C sort -u)"
+  [[ -n $only ]] || die "--quick found no test about this change; deploy without it"
+  say "quick: $(wc -l <<<"$only") test files, not the whole suite"
+fi
+(cd "$wt" && TMPDIR="$tmp" AGENTVOICE_TESTS="$only" AGENTVOICE_STRICT=1 AGENTVOICE_PYTHON="$py" AGENTVOICE_BOX= \
    ./bin/agentvoice-check) || die "the check is red on ${sha:0:12}; nothing was deployed"
 cleanup; rm -rf "$wt.tmp"; trap - EXIT
 
@@ -201,7 +250,8 @@ if [[ $sha != "$prev" ]] || git -C "$target" symbolic-ref -q HEAD >/dev/null; th
   # something to replace without a word.
   git -C "$target" -c advice.detachedHead=false checkout --quiet --no-overwrite-ignore --detach "$sha"
   [[ "$(git -C "$target" rev-parse HEAD)" == "$sha" ]] || die "checkout did not land on ${sha:0:12}"
-  printf '%s\t%s\t%s\t%s\n' "$(date -Is)" "$prev" "$sha" "$target" >>"$LOG" ||
+  how=full; ((quick)) && how=quick
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$prev" "$sha" "$target" "$how" >>"$LOG" ||
     say "WARNING: deployed, but could not append to $LOG"
   say "deployed ${sha:0:12}. The way back: bin/agentvoice-deploy ${prev:0:12}"
 else

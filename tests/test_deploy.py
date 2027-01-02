@@ -23,7 +23,7 @@ pytestmark = pytest.mark.skipif(
 MANIFEST = '{"id": "duaneoca.agentvoice"}\n'
 # Records which commit was checked, and from where.
 CHECK_STUB = ('#!/usr/bin/env bash\necho "$(git rev-parse HEAD) $PWD" >> "$HOME/checked"\n'
-              'echo "$TMPDIR" > "$HOME/tmpdir"\nexit "${STUB_CHECK_EXIT:-0}"\n')
+              'echo "$TMPDIR" > "$HOME/tmpdir"\nprintf "%s" "$AGENTVOICE_TESTS" > "$HOME/only"\nexit "${STUB_CHECK_EXIT:-0}"\n')
 INSTALL_STUB = '#!/usr/bin/env bash\necho "$PWD $(git rev-parse HEAD) $*" >> "$HOME/installed"\n'
 # `agentvoice status`: prints $HOME/state.json, or, while $HOME/busy-polls
 # counts down, a busy state; exits 1 if $HOME/status-fails exists.
@@ -339,3 +339,58 @@ def test_dry_run_changes_nothing(world):
     assert r.returncode == 0 and "dry run" in r.stdout
     assert world.head() == world.first
     assert not world.lines("checked")
+
+
+def _pages(world):
+    """A deployed commit with a page, tests, a daemon and root QML in it."""
+    files = {"pages/MapPage.qml": "Item {}\n", "daemon/runtime.py": "x = 1\n", "ui/Row.qml": "Item {}\n",
+             "tests/test_map.py": "# MapPage\n", "tests/test_other.py": "# nothing\n",
+             "tests/test_keyboard.py": "# every page\n"}
+    for path, text in files.items():
+        (world.clone / path).parent.mkdir(exist_ok=True)
+        (world.clone / path).write_text(text)
+    _git(world.clone, "add", "-A", env=world.env)
+    world.commit("notes.md", "pages\n", "pages")
+    assert world.deploy("--no-install").returncode == 0
+
+
+def test_quick_runs_only_the_tests_about_a_page_change_and_says_so_in_the_log(world):
+    _pages(world)
+    sha = world.commit("pages/MapPage.qml", "Item { id: y }\n", "page")
+    r = world.deploy("--quick", "--no-install")
+    assert r.returncode == 0, r.stderr
+    assert world.head() == sha and "not the whole suite" in r.stdout
+    assert world.lines("only") == ["tests/test_keyboard.py", "tests/test_map.py"]
+    log = (world.home / "state/agentvoice/deploys.log").read_text().splitlines()
+    assert [ln.split("\t")[4] for ln in log] == ["full", "quick"]
+
+
+@pytest.mark.parametrize("path", ["daemon/runtime.py", "Panel.qml", "install.sh", "manifest.json"])
+def test_quick_is_refused_when_anything_but_the_pages_differs(world, path):
+    _pages(world)
+    before, checks = world.head(), len(world.lines("checked"))
+    world.commit(path, (world.clone / path).read_text() + "\n", "not a page")
+    world.commit("pages/MapPage.qml", "Item { id: y }\n", "page")   # an earlier commit counts too
+    r = world.deploy("--quick", "--no-install")
+    assert r.returncode == 1 and f"{path} changed too" in r.stderr
+    assert world.head() == before and len(world.lines("checked")) == checks
+
+
+def test_quick_still_refuses_a_red_check_and_a_plain_deploy_is_never_narrowed(world):
+    _pages(world)
+    before = world.head()
+    world.commit("pages/MapPage.qml", "Item { id: y }\n", "page")
+    assert world.deploy("--quick", "--no-install", STUB_CHECK_EXIT="1").returncode == 1
+    assert world.head() == before
+    assert world.deploy("--no-install", AGENTVOICE_TESTS="tests/test_map.py").returncode == 0
+    assert world.lines("only") == []
+
+
+def test_the_check_refuses_a_quick_list_with_a_file_that_is_not_there():
+    text = (REPO / "bin" / "agentvoice-check").read_text()
+    part = text[text.index("only_tests=()\n"):text.index("unset AGENTVOICE_TESTS")]
+    for names, code in (("tests/test_deploy.py", 0), ("tests/test_deploy.py\ntests/test_gone.py", 1),
+                        ("../x.py", 1), ("tests", 1), ("-k", 1)):
+        r = subprocess.run(["bash", "-c", 'say() { echo "$*"; }\n' + part], capture_output=True, text=True,
+                           env={"PATH": os.environ["PATH"], "ROOT": str(REPO), "AGENTVOICE_TESTS": names})
+        assert r.returncode == code, (names, r)

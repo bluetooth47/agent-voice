@@ -30,7 +30,10 @@ How it is laid out since M0:
   from inside the plugins folder. It fetches the commit and checks it out
   detached, offers `./install.sh --yes` once the daemon is idle, and says
   (never runs) `omarchy-restart-shell` when QML changed: the shell reads QML
-  only when it starts. The way back is the same command with an older
+  only when it starts. `--quick` is for a small change to the settings pages
+  (`pages/`, `ui/`, tests, docs): every static check, and only the tests that
+  name what changed; it refuses when anything else differs from the deployed
+  commit. The way back is the same command with an older
   commit; it prints the one it replaced and logs every deploy to
   `~/.local/state/agentvoice/deploys.log`.
 - **`./bin/agentvoice-check` writes nothing in the tree**: no bytecode, no

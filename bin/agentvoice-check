@@ -518,11 +518,23 @@ fi
 # The first two have theirs in the runtime folder. Not the agy box: it refuses
 # to hold anything of the login's runtime folder, where the daemon's sockets
 # are (agy_sandbox._root), so its made-up home is in the cache folder.
+# AGENTVOICE_TESTS (agentvoice-deploy --quick): only these test files, one a
+# line, and no boxes, for a change to the settings pages alone. Each must be a
+# file here, so a wrong list is red and never a run of nothing.
+only_tests=()
+if [[ -n ${AGENTVOICE_TESTS:-} ]]; then
+  while IFS= read -r t; do
+    if [[ $t =~ ^tests/test_[A-Za-z0-9_]+\.py$ && -f $ROOT/$t ]]; then only_tests+=("$ROOT/$t")
+    else say "AGENTVOICE_TESTS" "FAIL: no test file called $t"; exit 1; fi
+  done <<<"$AGENTVOICE_TESTS"
+fi
+unset AGENTVOICE_TESTS   # a test that runs this script again gets its own
 bench_tmp=""
 trap 'rm -rf "$SNAP"; [[ -z $bench_tmp ]] || rm -rf -- "$bench_tmp"' EXIT
 for bench_sb in "bench sandbox:test_route_sandbox.py" "bench init sandbox:test_route_init_sandbox.py" \
     "agy box:test_agy_box_real.py"; do
   label=${bench_sb%%:*}
+  if ((${#only_tests[@]})); then say "$label not run (quick)" "--"; continue; fi
   BENCH_SB="$ROOT/bench/app-agents/${bench_sb#*:}"
   bench_in="${XDG_RUNTIME_DIR:-/tmp}"
   [[ $label != "agy box" ]] || bench_in="${XDG_CACHE_HOME:-$HOME/.cache}"
@@ -570,7 +582,9 @@ if [[ -x $PY ]] && "$PY" -c "import pytest" 2>/dev/null; then
   if [[ ${AGENTVOICE_JOBS:-auto} != 1 ]] && "$PY" -c "import xdist" 2>/dev/null; then
     par=(-n "${AGENTVOICE_JOBS:-auto}")
   fi
-  if out=$("$PY" -m pytest -p no:cacheprovider "${par[@]}" "$ROOT/tests" -q 2>&1); then
+  what=("$ROOT/tests") tests="tests"
+  if ((${#only_tests[@]})); then what=("${only_tests[@]}") tests="tests (quick: ${#only_tests[@]} files, not all)"; fi
+  if out=$("$PY" -m pytest -p no:cacheprovider "${par[@]}" "${what[@]}" -q 2>&1); then
     summary="$(tail -1 <<<"$out")"
     # On a runner that installed the whole stack, a skip means a test that
     # was meant to run did not. Opt-in rather than part of AGENTVOICE_STRICT,
@@ -582,7 +596,7 @@ if [[ -x $PY ]] && "$PY" -c "import pytest" 2>/dev/null; then
       echo "$out" | grep -i 'skipped' | tail -10 | sed 's/^/    /'
       fail=1
     else
-      say "tests" "$summary"
+      say "$tests" "$summary"
     fi
   else
     say "tests" "FAIL"
