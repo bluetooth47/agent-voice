@@ -1584,7 +1584,7 @@ PLAN_FUNCTIONS = ["validId", "isAppLike", "isQuarantined", "linkOf", "copyLinks"
                   "validTeamName", "parseTeams", "teamHolding", "freshTeamName", "teamsKept", "teamsTogether",
                   "teamsWithout", "teamsRenamed", "teamsDisbanded", "withTeamLink", "withLinkIntoTeam",
                   "abilityTweaked", "askFirstTweaked", "withLineAbility", "withLineAskFirst", "withoutLinks",
-                  "offerFor", "withLinksAdded", "offerNow", "lineCover", "coverWords", "lineSentence", "teamSentence",
+                  "offerFor", "withLinksAdded", "offerNow", "lineCover", "coverWords", "idleWhy", "lineSentence", "teamSentence",
                   "lineRemoval", "removalQuestion", "trimLosses", "lossWords", "trimmed"]
 
 
@@ -1675,6 +1675,57 @@ def _team_line_checks(src=None):
 @needs_node
 def test_a_team_line_is_never_drawn_when_one_member_lacks_the_link():
     _team_line_checks()
+
+
+@needs_node
+def test_links_that_carry_nothing_are_one_dashed_team_line_when_every_member_has_it():
+    members = TEAM[0]["members"]
+    why = "nothing, Files may be asked only by you"
+    stub = ("function effectiveLineOn(a, b) { return labelOf(a) + ' → ' + labelOf(b) + ': %s' }" % why)
+    for to, more in (("files", {"apps": ["files"], "held": ["files"]}), ("nova", {"held": ["nova"]}), ("files", {"apps": ["files"]})):
+        allow = ("ask", "delegate") if more.get("held") else ()
+        every = [_same(m, to, allow) for m in members]
+        p, said = em_js("var p = plan(); return [p, lineSentence(p.lines[0])];", every, [], TEAM, stubs=stub, **more)
+        assert [L["key"] for L in p["lines"]] == ["team:Core>" + to]
+        L = p["lines"][0]
+        assert L["inert"] is True and L["allow"] == [] and L["saved"] == list(allow) and L["two"] is False
+        assert sorted(l["from"] for l in L["links"]) == sorted(members)
+        assert "3 links" in said and why in said
+        # A member without it, or whose link is saved otherwise: each its own line.
+        for rest in ([], [_same("hazel", to, ("message",))], [_same("hazel", to, allow, True)]):
+            some = [l for l in every if l["from"] != "hazel"] + rest
+            p = em_js("return plan();", some, [], TEAM, **more)
+            assert sorted(L["key"] for L in p["lines"]) == sorted(f"{l['from']}>{to}" for l in some), (to, rest)
+    # An agent's links into the team, the same.
+    p = em_js("return plan();", [_same("nova", m, ("ask",)) for m in members], ["nova"], TEAM)
+    assert [(L["key"], L["inert"]) for L in p["lines"]] == [("nova>team:Core", True)]
+
+
+TWO_TEAMS = [{"name": "Core", "members": ["main", "sora"]}, {"name": "Side", "members": ["hazel", "nova"]}]
+
+
+@needs_node
+def test_two_teams_are_one_line_only_while_every_member_is_linked_to_every_member():
+    core, side = (t["members"] for t in TWO_TEAMS)
+    there = [_same(a, b, ("ask", "delegate")) for a in core for b in side]
+    back = [_same(b, a, ("ask", "delegate")) for a in core for b in side]
+    p, said = em_js("var p = plan(); return [p, lineSentence(p.lines[0])];", there, [], TWO_TEAMS)
+    assert [(L["key"], L["two"], len(L["links"])) for L in p["lines"]] == [("team:Core>team:Side", False, 4)]
+    assert said == "Core → Side: ask, delegate · 4 links from the agents in Core to the agents in Side, one for each pair"
+    p, said = em_js("var p = plan(); return [p, lineSentence(p.lines[0])];", there + back, [], TWO_TEAMS)
+    assert [(L["key"], L["two"], len(L["links"])) for L in p["lines"]] == [("team:Core>team:Side", True, 8)]
+    assert "4 links from the agents in Side to the agents in Core" in said
+    # Any one pair missing or different: no line between the outlines, and nothing lost.
+    for n in range(len(there)):
+        for odd in ([], [dict(there[n], allow=["ask"])], [dict(there[n], askFirst=True)]):
+            some = there[:n] + there[n + 1:] + odd
+            p = em_js("return plan();", some, [], TWO_TEAMS)
+            assert not any(L["from"].startswith("team:") and L["to"].startswith("team:") for L in p["lines"]), (n, odd)
+            assert sum(len(L["links"]) for L in p["lines"]) == len(some)
+    # An agent joining Core is still offered a link to each agent in Side.
+    got = em_js("return offerFor(plan(), page.links, 'Core', 'atlas', [], [], []);", there, [], TWO_TEAMS,
+                ids=("main", "sora", "hazel", "nova", "atlas"))
+    assert got == [{"from": "atlas", "to": b, "allow": ["ask", "delegate"], "askFirst": False} for b in side]
 
 
 @needs_node
@@ -1782,7 +1833,7 @@ def _random_cases(n=300, seed=20261219):
                 links.append(link(a, b, allow, askFirst=ask))
         teams, free = [], voice[:]
         rnd.shuffle(free)
-        for t in range(rnd.choice([0, 1, 1, 2])):
+        for t in range(rnd.choice([0, 1, 1, 2, 2])):
             size = rnd.choice([2, 3, 3, 4])
             if len(free) < size:
                 break
@@ -1806,6 +1857,17 @@ def _random_cases(n=300, seed=20261219):
                     for a in mem:
                         if rnd.random() < 0.93:
                             add(x, a, s3[0], s3[1])
+        # Two teams, every member to every member (now and then one short).
+        if len(teams) > 1 and rnd.random() < 0.9:
+            one, two = rnd.sample(teams, 2)
+            s4 = (rnd.sample(list(ABILITIES), rnd.randint(1, 4)), rnd.random() < 0.3)
+            across = {(a, b) for a in one["members"] for b in two["members"]}
+            links[:] = [l for l in links if (l["from"], l["to"]) not in across]
+            seen -= across
+            for a in one["members"]:
+                for b in two["members"]:
+                    if rnd.random() < 0.97:
+                        add(a, b, s4[0], s4[1])
         for _ in range(rnd.randint(0, 14)):
             a, b = rnd.choice(pool), rnd.choice(pool)
             add(a, b, rnd.sample(list(ABILITIES), rnd.randint(0, 4)), rnd.random() < 0.3)
@@ -1841,7 +1903,7 @@ process.stdout.write(JSON.stringify(CASES.map(function(c) {{
 function parseLinksOnly(l) {{ return l.map(function(x) {{ return {{ from: x.from, to: x.to, allow: page.abilities.filter(function(a) {{ return x.allow.indexOf(a) >= 0 }}), askFirst: x.askFirst === true }} }}) }}
 """
     plans = run_js(script)
-    outlines = lines_seen = team_lines = twos = 0
+    outlines = lines_seen = team_lines = twos = team_to_team = dashed_teams = 0
     for case, plan in zip(cases, plans):
         links_raw = case["links"]
         crew = Crew.from_raw(links_raw, case["q"], apps=frozenset(apps), held=frozenset(held))
@@ -1874,16 +1936,20 @@ function parseLinksOnly(l) {{ return l.map(function(x) {{ return {{ from: x.from
             members = [teams[e[5:]]["members"] for e in ends if e.startswith("team:")]
             if members:
                 team_lines += 1
-                assert len(members) == 1, "a line has the outline at one end at most"
-                t = teams[[e for e in ends if e.startswith("team:")][0][5:]]
-                assert t["whole"], "a team that is only a group has no team line"
-                other = [e for e in ends if not e.startswith("team:")][0]
-                out = L["from"].startswith("team:")
-                want = {(m, other) if out else (other, m) for m in t["members"]}
+                def at(e):
+                    return teams[e[5:]]["members"] if e.startswith("team:") else [e]
+                assert all(teams[e[5:]]["whole"] for e in ends if e.startswith("team:")), "a team that is only a group has no team line"
+                team_to_team += len(members) == 2
+                want = {(a, b) for a in at(ends[0]) for b in at(ends[1])}
                 if L["two"]:
-                    want |= {(other, m) if out else (m, other) for m in t["members"]}
+                    want |= {(b, a) for a, b in want}
                 assert {(p["from"], p["to"]) for p in L["links"]} == want, ("one link per member", L)
-                assert not L["inert"] and L["allow"]
+                if L["inert"]:
+                    alike = {(frozenset(saved[k]["allow"]), saved[k].get("askFirst") is True) for k in want}
+                    assert alike == {(frozenset(L["saved"]), L["askFirst"])}, ("saved the same", L)
+                    dashed_teams += 1
+                else:
+                    assert L["allow"] and L["saved"] == L["allow"]
             else:
                 want = {(L["from"], L["to"])} | ({(L["to"], L["from"])} if L["two"] else set())
                 assert {(p["from"], p["to"]) for p in L["links"]} == want, L
@@ -1914,6 +1980,7 @@ function parseLinksOnly(l) {{ return l.map(function(x) {{ return {{ from: x.from
         assert plan["linkCount"] == len(drawable)
     # The random cases do exercise every shape (a vacuous pass is no pass).
     assert outlines > 20 and team_lines > 40 and twos > 40 and lines_seen > 1000, (outlines, team_lines, twos, lines_seen)
+    assert team_to_team > 10 and dashed_teams > 10, (team_to_team, dashed_teams)
 
 
 @needs_node

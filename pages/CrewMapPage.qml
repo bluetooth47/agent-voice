@@ -290,7 +290,7 @@ Column {
     var was = l ? page.heldLinks[l.from + ">" + l.to] : undefined
     if (was === undefined) return l
     var words = was.split(", ")
-    return Object.assign({}, l, { allow: l.allow.filter(function(a) { return words.indexOf(page.abilityWords[a]) >= 0 }),
+    return Object.assign({}, l, { stored: l.allow.slice(), allow: l.allow.filter(function(a) { return words.indexOf(page.abilityWords[a]) >= 0 }),
                                   askFirst: l.askFirst || words.indexOf("asking you first") >= 0 })
   }
   // The same rule on lists handed in, so what is drawn can be worked out from
@@ -325,20 +325,26 @@ Column {
   //    each member's own link is drawn from its own box.
   //  - Two lines between the same two ends, one each way, are one line with an
   //    arrowhead at each end when both carry the same; otherwise two lines.
-  //  - A link that carries nothing now is never merged: it is drawn dashed.
+  //  - Two teams are one line when EVERY member of one is linked to EVERY
+  //    member of the other, all the same.
+  //  - A link that carries nothing now is drawn dashed. The same rules make it
+  //    one team line, when every link under it carries nothing now and is saved
+  //    the same; `saved` is what each would carry.
   // What a link carries is what it does now (allowOn): never more than saved.
   function sigOf(allow, askFirst) { return allow.join(",") + (askFirst ? "!" : "") }
   function teamEnd(name) { return "team:" + name }
   function isTeamEnd(e) { return typeof e === "string" && e.indexOf("team:") === 0 }
   // The way every member's link to `other` (or from it) reads, or null when
-  // any member lacks it, has it carry nothing, or carries something else.
+  // any member lacks it or its link reads otherwise. Links that carry nothing
+  // now agree only when they are saved the same too.
   function agreedSig(members, other, out, dmap) {
     var first = null
     var all = members.every(function(m) {
       var d = dmap[out ? m + ">" + other : other + ">" + m]
-      if (!d || d.consumed || d.allow.length === 0) return false
-      if (first === null) first = d.sig
-      return d.sig === first
+      if (!d || d.consumed) return false
+      var sig = d.allow.length ? d.sig : "nothing:" + sigOf(d.saved, d.askFirst)
+      if (first === null) first = sig
+      return sig === first
     })
     return all ? first : null
   }
@@ -363,7 +369,7 @@ Column {
       if (ids.indexOf(l.from) < 0 || (ids.indexOf(l.to) < 0 && apps.indexOf(l.to) < 0)) continue
       var got = allowOn(l, l.from, l.to, quarantine, apps, held)
       var d = { from: l.from, to: l.to, allow: got, askFirst: l.askFirst === true,
-                sig: sigOf(got, l.askFirst === true), consumed: false }
+                saved: (l.stored || l.allow).slice().sort(), sig: sigOf(got, l.askFirst === true), consumed: false }
       dmap[d.from + ">" + d.to] = d
       dl.push(d)
     }
@@ -401,6 +407,23 @@ Column {
         for (k = 0; k < tl[i].members.length; k++)
           if (j !== k) dmap[tl[i].members[j] + ">" + tl[i].members[k]].consumed = true
     }
+    // One line for the links in `pairs`, which all read the same.
+    function joined(from, to, pairs) {
+      pairs.forEach(function(p) { dmap[p.from + ">" + p.to].consumed = true })
+      var first = dmap[pairs[0].from + ">" + pairs[0].to], idle = first.allow.length === 0
+      lines.push({ from: from, to: to, sig: first.sig, allow: first.allow.slice(), askFirst: first.askFirst, inert: idle,
+                   saved: idle ? first.saved.slice() : first.allow.slice(), links: pairs })
+    }
+    // Outline to outline: every member of one to every member of the other.
+    for (i = 0; i < tl.length; i++)
+      for (j = 0; j < tl.length; j++) {
+        if (i === j || !tl[i].whole || !tl[j].whole) continue
+        var sigs = tl[i].members.map(function(a) { return agreedSig(tl[j].members, a, false, dmap) })
+        if (sigs[0] === null || !sigs.every(function(g) { return g === sigs[0] })) continue
+        var across = []
+        tl[i].members.forEach(function(a) { tl[j].members.forEach(function(b) { across.push({ from: a, to: b }) }) })
+        joined(teamEnd(tl[i].name), teamEnd(tl[j].name), across)
+      }
     // From the outline: a link every member has to one agent, or one agent has to every member.
     var every = ids.concat(apps)
     for (i = 0; i < tl.length; i++) {
@@ -412,17 +435,9 @@ Column {
         for (k = 0; k < 2; k++) {
           var out = k === 0
           if (!out && ids.indexOf(x) < 0) continue
-          var sig = agreedSig(mem, x, out, dmap)
-          if (sig === null) continue
-          var cover = []
-          for (var n = 0; n < mem.length; n++) {
-            var dd = dmap[out ? mem[n] + ">" + x : x + ">" + mem[n]]
-            dd.consumed = true
-            cover.push({ from: dd.from, to: dd.to })
-          }
-          var first = dmap[cover[0].from + ">" + cover[0].to]
-          lines.push({ from: out ? teamEnd(tl[i].name) : x, to: out ? x : teamEnd(tl[i].name),
-                       sig: sig, allow: first.allow.slice(), askFirst: first.askFirst, inert: false, links: cover })
+          if (agreedSig(mem, x, out, dmap) === null) continue
+          joined(out ? teamEnd(tl[i].name) : x, out ? x : teamEnd(tl[i].name),
+                 mem.map(function(m) { return out ? { from: m, to: x } : { from: x, to: m } }))
         }
       }
     }
@@ -817,9 +832,13 @@ Column {
     if (quarantine.indexOf(agent) >= 0 || apps.indexOf(agent) >= 0 || held.indexOf(agent) >= 0) return out
     for (var i = 0; i < plan.lines.length; i++) {
       var L = plan.lines[i]
-      if (L.from !== teamEnd(name) || isTeamEnd(L.to) || L.to === agent || held.indexOf(L.to) >= 0 || L.allow.length === 0) continue
-      if (links.some(function(l) { return l.from === agent && l.to === L.to })) continue
-      out.push({ from: agent, to: L.to, allow: L.allow.slice(), askFirst: L.askFirst })
+      if (L.from !== teamEnd(name) || L.allow.length === 0) continue
+      // A line to another team is a link to each agent in it.
+      var into = isTeamEnd(L.to) ? teamNamed(plan, L.to.slice(5)).members : [L.to]
+      into.forEach(function(to) {
+        if (to === agent || held.indexOf(to) >= 0 || links.some(function(l) { return l.from === agent && l.to === to })) return
+        out.push({ from: agent, to: to, allow: L.allow.slice(), askFirst: L.askFirst })
+      })
     }
     return out
   }
@@ -1400,6 +1419,11 @@ Column {
     var team = isTeamEnd(L.from) ? L.from : (isTeamEnd(L.to) ? L.to : "")
     if (team === "") return null
     var other = team === L.from ? L.to : L.from, toOther = 0, fromOther = 0
+    // Team to team: a two-way line covers as many links each way.
+    if (isTeamEnd(other)) {
+      var each = L.links.length / (L.two ? 2 : 1)
+      return { team: team.slice(5), other: other, toOther: each, fromOther: L.two ? each : 0 }
+    }
     for (var i = 0; i < L.links.length; i++) {
       if (L.links[i].to === other) toOther++
       else if (L.links[i].from === other) fromOther++
@@ -1408,9 +1432,22 @@ Column {
   }
   function coverWords(c) {
     var parts = []
+    if (isTeamEnd(c.other)) {
+      var there = c.other.slice(5)
+      parts.push(c.toOther + " links from the agents in " + c.team + " to the agents in " + there + ", one for each pair")
+      if (c.fromOther) parts.push(c.fromOther + " links from the agents in " + there + " to the agents in " + c.team + ", one for each pair")
+      return parts.join(" and ")
+    }
     if (c.toOther) parts.push(c.toOther + (c.toOther === 1 ? " link" : " links") + " from the agents in " + c.team + " to " + labelOf(c.other) + ", one each")
     if (c.fromOther) parts.push(c.fromOther + (c.fromOther === 1 ? " link" : " links") + " from " + labelOf(c.other) + " to the agents in " + c.team + ", one each")
     return parts.join(" and ")
+  }
+  // Why a dashed team line carries nothing: the reason its links share.
+  function idleWhy(L) {
+    var whys = L.links.map(function(p) {
+      return effectiveLineOn(p.from, p.to, page.savedLinks, page.savedQuarantine).slice((labelOf(p.from) + " → " + labelOf(p.to) + ": ").length)
+    })
+    return whys.every(function(w) { return w === whys[0] }) ? whys[0] : "nothing as things stand"
   }
   // What a screen reader hears for a line, and the words for a team. Built from
   // the plan's own line, each direction said on its own: a two-way line is two
@@ -1421,7 +1458,7 @@ Column {
       var one = effectiveLineOn(L.from, L.to, page.savedLinks, page.savedQuarantine)
       return L.two ? one + " · " + effectiveLineOn(L.to, L.from, page.savedLinks, page.savedQuarantine) : one
     }
-    var carry = L.allow.join(", ") + (L.askFirst ? " · asks you first (link)" : "")
+    var carry = L.inert ? idleWhy(L) : L.allow.join(", ") + (L.askFirst ? " · asks you first (link)" : "")
     return endLabel(L.from) + (L.two ? " ↔ " : " → ") + endLabel(L.to) + ": " + carry + " · " + coverWords(c)
   }
   function teamSentence(t) {
@@ -2638,7 +2675,7 @@ Column {
       visible: page.legendOpen
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. An application agent (beside the map, or under it) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it."
+      text: "A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. Two teams share one line while every member of one is linked to every member of the other. An application agent (beside the map, or under it) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it."
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -2871,8 +2908,8 @@ Column {
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        readonly property var mine: teamInspector.team ? page.plan.lines.filter(function(L) { return L.from === page.teamEnd(teamInspector.tname) }) : []
-        text: "Reaches, one link from each member: " + (mine.length ? mine.map(function(L) { return page.labelOf(L.to) + " (" + L.allow.join(", ") + ")" }).join(" · ") : "nobody yet")
+        readonly property var mine: teamInspector.team ? page.plan.lines.filter(function(L) { return !L.inert && L.from === page.teamEnd(teamInspector.tname) }) : []
+        text: "Reaches, one link from each member: " + (mine.length ? mine.map(function(L) { return page.endLabel(L.to) + " (" + L.allow.join(", ") + ")" }).join(" · ") : "nobody yet")
         color: page.s.dim
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
@@ -2960,7 +2997,7 @@ Column {
         })
         chipStates: {
           var st = {}, l = teamLineInspector.line
-          for (var i = 0; i < page.abilities.length; i++) st[page.abilities[i]] = l && l.allow.indexOf(page.abilities[i]) >= 0 ? "on" : "off"
+          for (var i = 0; i < page.abilities.length; i++) st[page.abilities[i]] = l && l.saved.indexOf(page.abilities[i]) >= 0 ? "on" : "off"
           return st
         }
         foreground: page.s.foreground
