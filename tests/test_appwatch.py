@@ -3072,7 +3072,7 @@ def test_removing_the_agent_empties_the_list(w):
 
 MARK = "zq7 marigold ledger"
 FIRST = f"please {MARK} and tell nobody"
-DATED = r"%s chat from \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), \d\d:\d\d"
+DATED = r"%s chat from \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)( \d{4})?, \d\d:\d\d"   # the year, once it is not this one
 
 
 def began_at(w, at="2026-12-28T21:40:00+00:00", sid=SID):
