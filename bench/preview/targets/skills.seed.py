@@ -22,3 +22,11 @@ skill(base / "agents" / "sora", "tea-timer", "Time a pot of tea. Use when asked 
 skill(base / "agents" / "sora", "half-done", None)
 skill(base / "communal", "house-style", "How replies are worded here. Use for every written reply.")
 skill(base / "communal", "weekly-report", "The communal way to write the weekly report.")
+
+# Agent Voice's own two, built as the daemon builds them, with made-up names.
+# The Omarchy one is left unbuilt, so both pages show how that reads.
+import agentvoice_skill  # noqa: E402
+import speech_text  # noqa: E402
+
+wake = [{"id": "main", "label": "Theo", "phrase": "theo"}]
+agentvoice_skill.build(base / "agentvoice-skill", wake=wake, table=speech_text.table(wake, "edges"))

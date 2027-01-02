@@ -1254,7 +1254,9 @@ class Config:
             off = None
         if off is not None and "omarchy" in off:
             out["omarchySkill"] = False
-        # Likewise the Agent Voice skill (phase M14): its name is "agentvoice".
+        # Likewise the Agent Voice skills (phase M14), both by the first's name,
+        # "agentvoice": it was one skill when people switched it off.
+        # "agentvoice-guide" alone takes out only that one (agentfs.plugin_dir).
         if off is not None and "agentvoice" in off:
             out["agentvoiceSkill"] = False
         # Settings that cannot be read: nobody's decision is behind it, so

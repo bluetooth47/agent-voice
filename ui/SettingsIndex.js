@@ -165,7 +165,7 @@ var ENTRIES = [
 {"key": "desktopTools", "label": "Desktop tools", "page": "communal", "tab": "tools", "anchor": "set-desktopTools", "words": "desktop tools windows screenshot hyprland every agent"},
 {"key": "browserTools", "label": "Browser", "page": "communal", "tab": "tools", "anchor": "set-browserTools", "words": "browser chrome web every agent"},
 {"key": "omarchySkill", "label": "Omarchy skill", "page": "communal", "tab": "tools", "anchor": "set-omarchySkill", "words": "omarchy skill every agent"},
-{"key": "agentvoiceSkill", "label": "Agent Voice skill", "page": "communal", "tab": "tools", "anchor": "set-agentvoiceSkill", "words": "agent voice skill every agent"},
+{"key": "agentvoiceSkill", "label": "Agent Voice skills", "page": "communal", "tab": "tools", "anchor": "set-agentvoiceSkill", "words": "agent voice skill guide help every agent"},
 {"key": "sharedTools", "label": "Tools found on this machine", "page": "communal", "tab": "tools", "anchor": "sharedToolsList", "words": "mcp servers detected found shared tools cli"},
 {"key": "communalOff", "label": "Who gets Communal", "page": "communal", "tab": "who", "anchor": "communalWho", "words": "communal opt out who gets rules shared"},
 {"key": "neverTouch", "label": "Never touch", "page": "communal", "tab": "rules", "anchor": "communalNever", "words": "never touch private files folders paths off limits forbidden list every agent"},

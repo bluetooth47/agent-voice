@@ -60,6 +60,10 @@ def text(mode="edges", wake=WAKE) -> str:
     return av.build_text(None, table=table(mode, wake), wake=wake)
 
 
+def guide(**kw) -> str:
+    return av.build_guide(**kw)
+
+
 # --- the text is the table ---------------------------------------------------------
 
 def test_every_phrase_of_every_command_is_in_the_text():
@@ -117,7 +121,7 @@ def test_the_mode_is_said_as_it_is_now():
 
 
 def test_each_setting_is_listed_with_the_page_that_changes_it():
-    t = text()
+    t = guide()
     pages = av.page_of_keys()
     schema = av.manifest_settings()
     assert len(schema) > 40
@@ -153,7 +157,7 @@ def test_the_installed_daemon_finds_the_settings_through_the_plugin_link(tmp_pat
     section came out empty and no test could tell."""
     _installed_layout(tmp_path, monkeypatch)
     assert av.source_root() is not None
-    got = text()
+    got = guide()
     assert "`commandsInSentences`" in got and "### Conversation" in got
     assert "not available on this install" not in got
     assert av.page_of_keys()["agentvoiceSkill"] == "Communal"
@@ -164,7 +168,7 @@ def test_with_no_manifest_anywhere_the_text_says_so_and_the_stamp_moves(cfg_fact
     with_it = av.stamp(cfg)
     _installed_layout(tmp_path, monkeypatch, link=False)
     assert av.source_root() is None
-    got = text()
+    got = guide()
     assert "not available on this install" in got and "### Conversation" not in got
     assert av.stamp(cfg) != with_it
 
@@ -231,9 +235,10 @@ def test_the_cli_commands_it_suggests_are_real_and_none_is_the_guards():
 
 # --- it never teaches what the guard covers -------------------------------------------
 
-def test_the_text_holds_nothing_forbidden():
-    assert av.forbidden(text()) == []
-    low = text().lower()
+@pytest.mark.parametrize("made", [text, guide])
+def test_the_text_holds_nothing_forbidden(made):
+    assert av.forbidden(made()) == []
+    low = made().lower()
     for word in ("permit", "bar set", "agentvoice pass", "shell.json", "agentvoice skills",
                  "agentvoice notes", "agents write", "traits set"):
         assert word not in low, word
@@ -242,6 +247,7 @@ def test_the_text_holds_nothing_forbidden():
 def test_the_real_build_holds_nothing_forbidden():
     """Not a fixture's table: the live one, from the live settings."""
     assert av.forbidden(av.build_text()) == []
+    assert av.forbidden(av.build_guide()) == []
 
 
 @pytest.mark.parametrize("bad", [
@@ -308,10 +314,18 @@ def test_a_refused_build_keeps_the_earlier_skill(tmp_path):
 
 # --- size -----------------------------------------------------------------------------
 
-def test_the_real_skill_is_within_the_limit():
-    got = av.build_text()
+@pytest.mark.parametrize("made", [av.build_text, av.build_guide])
+def test_the_real_skill_is_within_the_limit(made):
+    got = made()
     assert len(got) <= av.SKILL_MAX == agentfs.SKILL_MAX == 20000
     assert len(got) > 2000
+
+
+def test_a_setting_keeps_enough_of_its_description_to_say_something():
+    """One skill held everything until 2027-01-01, and each note had come down
+    to "Any one to three pl…". If this fails, the guide is full: shorten its
+    template, or split it again."""
+    assert guide() == av.guide_markdown(av.manifest_settings(), av.page_of_keys(), av.SETTING_NOTE)
 
 
 def test_eight_agents_with_long_names_still_fit():
@@ -323,7 +337,7 @@ def test_the_notes_on_settings_are_cut_before_anything_is_refused():
     big = [{"key": f"k{i}", "label": f"Setting {i}", "type": "string", "defaultValue": "",
             "description": "A sentence that runs on " + "and on " * 60 + "."} for i in range(120)]
     pages = {s["key"]: "Voice and sounds" for s in big}
-    got = av.build_text(None, table=table(), wake=WAKE, settings=big, pages=pages)
+    got = guide(settings=big, pages=pages)
     assert 5000 < len(got) <= av.SKILL_MAX         # settings are there, shortened to fit
     assert "`k0`" in got
 
@@ -341,6 +355,9 @@ def test_the_index_line_is_within_160_and_names_the_file(tmp_path):
     line = av.index_line(Path("/home/someone/.local/share/agentvoice/agentvoice-skill/skills/agentvoice/SKILL.md"))
     assert 0 < len(line) <= av.INDEX_LINE_MAX
     assert line.startswith("- agentvoice: ") and "/SKILL.md" in line and "\n" not in line
+    line = av.index_line(Path("/home/someone/.local/share/agentvoice/agentvoice-skill/skills/agentvoice-guide/SKILL.md"),
+                         av.GUIDE)
+    assert 0 < len(line) <= av.INDEX_LINE_MAX and line.startswith("- agentvoice-guide: ")
 
 
 def test_an_index_line_that_cannot_fit_is_empty_never_over():
@@ -355,7 +372,76 @@ def test_the_instructions_are_the_line_and_nothing_when_not_built(tmp_path):
     av.build(tmp_path / "r", table=table(), wake=WAKE)
     got = av.instructions(tmp_path / "r")
     assert av.index_line(av.skill_path(tmp_path / "r")) in got
+    assert av.index_line(av.skill_path(tmp_path / "r", av.GUIDE), av.GUIDE) in got
+    less = av.instructions(tmp_path / "r", {av.GUIDE})
+    assert "- agentvoice: " in less and "- agentvoice-guide: " not in less
+    assert av.instructions(tmp_path / "r", set(av.NAMES)) == ""
     assert "do not run its commands yourself" in got
+
+
+# --- two skills, each with its own job -------------------------------------------------
+
+def _tabs(file: str) -> set[str]:
+    return set(re.findall(r'\{ id: "\w+", label: "([^"]+)" \}', (ROOT / "pages" / file).read_text()))
+
+
+def test_every_place_the_guide_names_is_there():
+    """Its words are written by hand, so every page and tab in bold is held to
+    the sidebar's and the tab bars', and every page is in its table."""
+    words = av.GUIDE_TEMPLATE.read_text()
+    tabs = {"Agents": _tabs("AgentsPage.qml"), "Communal": _tabs("CommunalPage.qml")}
+    assert all(tabs.values())
+    places = [b for b in re.findall(r"\*\*([^*]+)\*\*", words)
+              if "→" in b or b in av.PAGE_LABELS.values()]
+    assert len(places) > 20
+    for place in places:
+        page, _, tab = place.partition(" → ")
+        assert page in av.PAGE_LABELS.values(), place
+        assert not tab or tab in tabs[page], place
+    for page in av.PAGE_LABELS.values():
+        assert f"\n| {page} | " in words, page
+    for page, names in tabs.items():
+        row = next(x for x in words.splitlines() if x.startswith(f"| {page} |"))
+        assert all(n in row for n in names), page
+
+
+@pytest.mark.parametrize("words,file", [
+    ("Add a skill", "ui/SkillAdder.qml"), ("+ Add", "pages/AgentsPage.qml"),
+    ("Never touch", "pages/CommunalPage.qml"), ("Quarantine", "pages/CrewMapPage.qml"),
+    ("Test my wake word", "pages/ListeningPage.qml"), ("Pace", "pages/ConversationPage.qml"),
+    ("Check microphone", "pages/ConversationPage.qml"),
+    ("Talk while it works", "pages/AgentSetupTab.qml"), ("Permission", "pages/AgentSetupTab.qml"),
+    ("Endpoint", "pages/AgentSetupTab.qml"), ("Save conversations", "pages/ChatsPage.qml"),
+    ("Copy diagnostics", "pages/AboutPage.qml"), ("Take the tour", "pages/AboutPage.qml"),
+    ("Talk to the guide", "pages/AboutPage.qml")])
+def test_every_control_the_guide_names_is_on_its_page(words, file):
+    assert words in av.GUIDE_TEMPLATE.read_text()
+    assert f'"{words}' in (ROOT / file).read_text()
+
+
+@pytest.mark.parametrize("made,name", [(text, av.NAME), (guide, av.GUIDE)])
+def test_the_front_matter_is_read_the_same_by_any_yaml(made, name):
+    """A description holds ": ", which plain YAML takes for a key: quoted, and
+    with nothing in it a quoted string would read differently."""
+    head = made().split("---", 2)[1].strip().splitlines()
+    assert len(head) == 2 and head[0] == f"name: {name}"
+    quoted = head[1].removeprefix("description: ")
+    assert json.loads(quoted) == quoted[1:-1] and len(quoted) <= 1024
+    front, why = agentfs._front_matter(made())
+    assert why == "" and front["description"] == quoted[1:-1]
+
+
+def test_each_fact_is_in_one_of_the_two():
+    inside, feature = text(), guide()
+    assert "## Spoken commands" in inside and "## Every setting" not in inside
+    assert "## Every setting" in feature and "## Spoken commands" not in feature
+    def lines(t):
+        return {x for x in t.splitlines() if len(x) > 40}
+    assert lines(inside) & lines(feature) == set()
+    # Each points at the other, where an agent chooses and where it reads.
+    for t, other in ((inside, av.GUIDE), (feature, av.NAME)):
+        head, body = t.split("---", 2)[1:]
+        assert re.search(rf"use {other}\.", head) and f"`{other}` skill" in body
 
 
 # --- stale -----------------------------------------------------------------------------
@@ -382,7 +468,7 @@ def test_the_stamp_covers_the_generator_the_table_the_manifest_and_the_pages(cfg
     real = av._digest
     monkeypatch.setattr(av, "_digest", lambda p: asked.append(Path(p).name) or real(p))
     av.stamp(_cfg(cfg_factory))
-    assert {"agentvoice_skill.py", "speech_text.py", "manifest.json"} <= set(asked)
+    assert {"agentvoice_skill.py", "speech_text.py", "manifest.json", "agentvoice-guide.md"} <= set(asked)
     assert any(n.endswith("Page.qml") for n in asked)
 
 
@@ -428,9 +514,10 @@ def test_the_digest_is_kept_while_the_file_is_unchanged(tmp_path, monkeypatch):
 
 # --- reserved name ----------------------------------------------------------------------
 
-def test_agentvoice_is_a_reserved_skill_name():
-    assert "agentvoice" in agentfs.RESERVED_SKILLS
-    got = agentfs.parse_skill("agentvoice", "---\nname: agentvoice\ndescription: x\n---\nbody\n")
+@pytest.mark.parametrize("name", av.NAMES)
+def test_its_names_are_reserved_skill_names(name):
+    assert name in agentfs.RESERVED_SKILLS
+    got = agentfs.parse_skill(name, f"---\nname: {name}\ndescription: x\n---\nbody\n")
     assert got[0] == "" and "built-in" in got[1]
 
 
@@ -469,7 +556,7 @@ def test_a_claude_agent_gets_the_skill_beside_omarchys(tmp_path):
     om, ag = omarchy(tmp_path), built(tmp_path)
     got = listing(agentfs.plugin_dir("sora", om, frozenset(), ag))
     assert set(got) == {".claude-plugin/plugin.json", "skills/omarchy/SKILL.md",
-                        "skills/agentvoice/SKILL.md"}
+                        "skills/agentvoice/SKILL.md", "skills/agentvoice-guide/SKILL.md"}
     assert got["skills/agentvoice/SKILL.md"] == av.skill_path(Path(ag)).read_text()
 
 
@@ -483,7 +570,16 @@ def test_the_agentvoice_skill_does_not_depend_on_the_omarchy_switch(tmp_path):
     (d / "SKILL.md").write_text("---\nname: pirate\ndescription: Arr.\n---\nbody\n")
     both = listing(agentfs.plugin_dir("sora", None, frozenset(), ag))
     assert set(both) == {".claude-plugin/plugin.json", "skills/agentvoice/SKILL.md",
-                         "skills/pirate/SKILL.md"}
+                         "skills/agentvoice-guide/SKILL.md", "skills/pirate/SKILL.md"}
+
+
+@pytest.mark.parametrize("with_omarchy", [True, False])
+def test_the_guide_alone_can_be_switched_off_by_its_name(tmp_path, with_omarchy):
+    """One name is one switch: in skillsOff, it is not given, also where
+    nothing else would make a folder of the agent's own."""
+    om = omarchy(tmp_path) if with_omarchy else None
+    got = listing(agentfs.plugin_dir("sora", om, frozenset({av.GUIDE}), built(tmp_path)))
+    assert "skills/agentvoice/SKILL.md" in got and "skills/agentvoice-guide/SKILL.md" not in got
 
 
 def test_with_the_skill_off_the_plugin_folder_is_as_before(tmp_path):
@@ -551,7 +647,7 @@ def _daemon(cfg, monkeypatch, tmp_path):
     monkeypatch.setattr(omarchy_skill, "plugin_dir", lambda: om)
     monkeypatch.setattr(omarchy_skill, "instructions", lambda: "OMARCHY LIST")
     monkeypatch.setattr(av, "plugin_dir", lambda: ag)
-    monkeypatch.setattr(av, "instructions", lambda root=None: "AGENTVOICE LINE")
+    monkeypatch.setattr(av, "instructions", lambda root=None, off=(): "AGENTVOICE LINE")
     return d, om, ag
 
 
@@ -633,9 +729,12 @@ def test_a_rebuilt_skill_is_a_new_plugin_folder_for_a_warm_agent(cfg_factory, mo
     first = d.plugin_dir_for(P("sora"), om, ag)
     again = d.plugin_dir_for(P("sora"), om, ag)
     assert first == again
-    f = av.skill_path(Path(ag))
-    f.write_text(f.read_text() + "\nA new phrase.\n")
-    assert d.plugin_dir_for(P("sora"), om, ag) != first
+    for name in av.NAMES:
+        f = av.skill_path(Path(ag), name)
+        f.write_text(f.read_text() + "\nA new phrase.\n")
+        now = d.plugin_dir_for(P("sora"), om, ag)
+        assert now != first, name
+        first = now
 
 
 def test_a_failed_plugin_build_keeps_the_builtin_skills(cfg_factory, monkeypatch, tmp_path):
@@ -645,6 +744,12 @@ def test_a_failed_plugin_build_keeps_the_builtin_skills(cfg_factory, monkeypatch
     d._agentfs_stamp = ("x",)
     assert d.plugin_dir_for(P(""), om, ag) == om
     assert d.plugin_dir_for(P("z"), None, ag) == ag
+    # But never one that is switched off: the folder is both of them.
+    d.cfg = cfg_factory(voiceAgents=[{"name": "sora", "id": "sora", "agent": "claude",
+                                      "skillsOff": [av.GUIDE]}])
+    assert d.skills_off_for(P("sora")) == frozenset({av.GUIDE})
+    assert d.plugin_dir_for(P("sora"), None, ag) is None
+    assert d.plugin_dir_for(P("sora"), om, ag) == om
 
 
 # --- the daemon builds it ------------------------------------------------------------------

@@ -1995,6 +1995,16 @@ empty ROOT. "S on `sora`" was not rerun: a Claude turn pays for the skill's
 front matter only, and no Codex turn was run (Codex is bypassed for this
 round).
 
+**Two skills since 2027-01-01** (one agent, built from the checkout): the index text a program
+with no skill loader is told is 460 characters, two lines; the front matter Claude Code lists is
+886 characters for both. The bodies, read only when asked, are 12.6k and 18.3k characters. Single
+questions were put to Claude Code (`claude -p`, a voice agent's role in one line, no other preamble)
+while the descriptions were being written. Of sixteen about Agent Voice, nine loaded the right skill
+and seven loaded none, all seven on Haiku; three unrelated ones loaded neither. Haiku never loaded one
+for "how do I stop you asking me before every file edit" (three tries, the last on the final text) and
+gave Claude Code's own shortcut, which is wrong here. Sonnet, asked that once, loaded the guide and was
+right. Not measured: a real voice turn, with the whole preamble.
+
 ## 49. M15: what opting out of Communal saves, and what an import costs
 
 Measured 2026-11-22 on the i7-1185G7 (8 threads), in a scratch data folder on

@@ -150,7 +150,7 @@ def equip(agent, program: str) -> None:
                                                     agentvoice_skill.instructions()) if t)
     if hasattr(agent, "skills_off"):
         try:
-            names = set(skillscan.native_names(program)) | {"omarchy", "agentvoice"}
+            names = set(skillscan.native_names(program)) | {"omarchy", *agentvoice_skill.NAMES}
             agent.skills_off = tuple(sorted(n for n in names if skillscan.SKILL_REF.fullmatch(n)))
             agent.skills_unknown = ""
         except Exception as e:          # noqa: BLE001 -- no turn rather than a guess

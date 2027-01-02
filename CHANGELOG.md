@@ -5,6 +5,15 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Two skills about Agent Voice (2027-01-01)
+
+- **The built-in skill is two.** `agentvoice` is for working by voice: the spoken commands, the wake
+  phrases, what only you may do. `agentvoice-guide` is new: what Agent Voice can do, its pages, how
+  to do common things, and every setting with a whole sentence instead of a few letters.
+  One switch covers both, Agent Voice skills. The Guide has both too.
+- **Built-in skills are in the lists.** Communal → Skills, each agent's Tools & skills tab,
+  `agentvoice skills lanes` and `agentvoice skills communal` show them, with who has each.
+
 ## Working on the code (2027-01-01)
 
 - **The rules are one page**, `AGENTS.md`, which every coding agent reads; `CLAUDE.md` loads it.

@@ -527,7 +527,7 @@ def lanes(cfg, texts=None) -> dict:
         lane["skills"] = [{**s, "gets": gets.get(_card_id(s), [])} for s in lane["skills"]]
     shared = [{**s, "gets": gets.get(_card_id(s), [])} for s in communal]
     unused = [{**s, "gets": []} for s in external if not gets.get(_card_id(s))]
-    return {"lanes": out_lanes, "communal": shared, "unused": unused,
+    return {"lanes": out_lanes, "communal": shared, "unused": unused, "builtin": builtin(cfg),
             "problems": scanned["problems"], "ms": scanned["ms"]}
 
 
@@ -598,6 +598,54 @@ def communal_names(rows: list[dict]) -> set[str]:
     return {r["name"] for r in rows if r["communal"]}
 
 
+#: The skills Agent Voice builds itself, and the switch each is behind
+#: (runtime.TOOL_GLOBALS). Not found by any CLI and in no agent's folder, so
+#: no scan names them; the pages list them from here.
+BUILTIN = (("omarchy", "omarchySkill"), ("agentvoice", "agentvoiceSkill"),
+           ("agentvoice-guide", "agentvoiceSkill"))
+
+
+def builtin(cfg, agent_id: str | None = None) -> list[dict]:
+    """Agent Voice's own skills: each with what it is for, where it is, who
+    `has` it and who `lacks` it and why. With `agent_id` (a folder id), also
+    `delivered` and `why` for that agent alone. Reads only."""
+    import agentvoice_skill
+    import omarchy_skill
+    homes = {"omarchy": omarchy_skill.skill_root()}
+    r = roots()
+    agents = [{**a, "on": cfg.tools_for(a["agent_id"]), "off": cfg.skills_off_for(a["agent_id"])}
+              for a in _agents(cfg)]
+    out = []
+    for name, switch in BUILTIN:
+        path = homes.get(name, agentvoice_skill.skill_root()) / "skills" / name / "SKILL.md"
+        head = _head(path)
+        front = agentfs._front_matter(head.decode("utf-8", errors="replace"))[0] if head else None
+        problem = "" if front else "Agent Voice has not built it yet"
+        whys = {}
+        for a in agents:
+            whys[a["id"]] = (LACKS["none"] if a["delivery"] == "none"
+                             else "switched off for it" if a["off"] is not None and name in a["off"]
+                             # Switched off by the first's name, both are
+                             # (runtime.Config.tools_for).
+                             else "agentvoice is switched off for it" if a["off"] is not None
+                             and name == agentvoice_skill.GUIDE and agentvoice_skill.NAME in a["off"]
+                             else "its switch is off" if not a["on"][switch]
+                             else problem)
+        entry = {"name": name, "builtin": True, "source": "builtin", "source_label": "Agent Voice",
+                 "description": " ".join(str((front or {}).get("description", "")).split())[:400],
+                 "path": _shown(r, path),
+                 # Nothing is wrong with one nobody is to have.
+                 "problem": problem if problem and problem in whys.values() else "", "sources": ["Agent Voice"],
+                 "size": len(head or b""), "files": 1 if head else 0, "excluded": [],
+                 "has": [a["label"] for a in agents if not whys[a["id"]]],
+                 "lacks": [{"label": a["label"], "why": whys[a["id"]]} for a in agents if whys[a["id"]]]}
+        if agent_id is not None:
+            why = whys.get(agent_id, "it is not an agent here")
+            entry |= {"delivered": not why, "on": not why, "why": why}
+        out.append(entry)
+    return out
+
+
 def grouping(cfg, scanned=None) -> dict:
     """Communal → Skills, as a grouping (phase M31): every skill any agent
     has (and any name added that none has now), each with who has it, who
@@ -606,7 +654,8 @@ def grouping(cfg, scanned=None) -> dict:
     an agent whose program lacks a communal skill is not given a copy, and
     the row names it instead.
 
-    {"rows": [...], "agents": [...], "readable": bool, "problems", "ms"}.
+    {"rows": [...], "agents": [...], "builtin": [...] (builtin(): Agent Voice's
+    own, in no row), "readable": bool, "problems", "ms"}.
     `readable` False: `communalSkills` cannot be read, so the automatic rule
     alone applies and the page writes nothing over it."""
     scanned = scanned if scanned is not None else scan()
@@ -683,6 +732,7 @@ def grouping(cfg, scanned=None) -> dict:
     return {"rows": rows,
             "agents": [{k: a[k] for k in ("id", "label", "program", "program_label", "enabled",
                                           "delivery", "takes_communal")} for a in agents],
+            "builtin": builtin(cfg),
             "readable": choice is not None,
             "problems": scanned.get("problems") or [], "ms": scanned.get("ms", 0)}
 
@@ -826,6 +876,12 @@ def addable(cfg, agent_id: str, scanned=None) -> dict:
     return {"skills": rows, "takes_skills": True, "problems": scanned.get("problems") or []}
 
 
+def _builtin_line(s: dict) -> str:
+    """One of Agent Voice's own skills, for the two listings in a terminal."""
+    lacks = "; ".join(f"{x['label']}: {x['why']}" for x in s["lacks"])
+    return f"  {s['name']}  has: {', '.join(s['has']) or 'nobody'}" + (f"  lacks: {lacks}" if lacks else "")
+
+
 def _recorded(got: dict) -> dict:
     import transfer
     rec = transfer.record_import(got["target"], got["name"])
@@ -892,6 +948,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("Communal")
                 for s in got["communal"]:
                     print(f"  {safe(s['name'])}")
+                print("Built in")
+                for s in got["builtin"]:
+                    print(safe(_builtin_line(s)))
                 print("Unused")
                 for s in got["unused"]:
                     print(f"  {safe(s['name'])}  [{safe(s['source_label'])}]  {safe(s['id'])}")
@@ -927,6 +986,8 @@ def main(argv: list[str] | None = None) -> int:
                     lacks = "; ".join(f"{x['label']}: {x['why']}" for x in r["lacks"])
                     print(safe(f"{mark}  {r['name']}{why}  has: {', '.join(r['has']) or 'nobody'}"
                                + (f"  lacks: {lacks}" if lacks else "")))
+                for s in got["builtin"]:
+                    print(safe("built in" + _builtin_line(s)))
                 for p in got["problems"]:
                     print(f"  ! {safe(p)}")
             return 0

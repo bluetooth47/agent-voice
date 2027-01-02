@@ -471,3 +471,70 @@ def test_the_confirm_checks_readability_again_when_it_writes():
     fn = function_source(COMMUNAL, "setCommunal")
     assert fn.index("if (!page.skillsReadable)") < fn.index('page.s.put("communalSkills"')
     assert "onSkillsReadableChanged: if (!skillsReadable) skillAsking = \"\"" in scan(COMMUNAL).nocomment
+
+
+# --- Agent Voice's own skills (skillscan.builtin) -------------------------------------
+
+def _built(monkeypatch, tmp_path):
+    import agentvoice_skill as av
+    import omarchy_skill
+    root = tmp_path / "av"
+    av.build(root)
+    monkeypatch.setattr(av, "skill_root", lambda: root)
+    monkeypatch.setattr(omarchy_skill, "skill_root", lambda: tmp_path / "none")
+
+
+def test_every_skill_agent_voice_builds_is_listed():
+    """They were in no list at all until 2027-01-01: no scan finds them, for
+    they are in nobody's folder. The names are the reserved ones, so a skill
+    added there has to be listed here."""
+    assert tuple(n for n, _ in skillscan.BUILTIN) == agentfs.RESERVED_SKILLS
+
+
+def test_who_has_each_and_why_not(cfg_factory, monkeypatch, tmp_path):
+    _built(monkeypatch, tmp_path)
+    cfg = cfg_factory(phrase="theo", mainName="Theo", mainProgram="claude", agentvoiceSkill=True, voiceAgents=[
+        {"name": "sora", "id": "sora", "agent": "claude", "skillsOff": ["agentvoice-guide"]},
+        {"name": "hazel", "id": "hazel", "agent": "codex", "tools": {"agentvoiceSkill": "off"}}])
+    rows = {r["name"]: r for r in skillscan.builtin(cfg)}
+    whys = {n: {x["label"]: x["why"] for x in r["lacks"]} for n, r in rows.items()}
+    assert len(rows["agentvoice"]["has"]) == 2 and len(rows["agentvoice-guide"]["has"]) == 1
+    assert sorted(whys["agentvoice-guide"].values()) == ["its switch is off", "switched off for it"]
+    assert list(whys["agentvoice"].values()) == ["its switch is off"]
+    assert rows["agentvoice-guide"]["description"].startswith("What Agent Voice can do")
+    assert rows["agentvoice"]["problem"] == "" and rows["omarchy"]["problem"]      # never built here
+    mine = {r["name"]: r for r in skillscan.builtin(cfg, "sora")}
+    assert mine["agentvoice"]["delivered"] is True and mine["agentvoice-guide"]["delivered"] is False
+
+
+def test_the_list_says_what_the_agent_is_really_given(cfg_factory, monkeypatch, tmp_path):
+    """Against the folder made for it, not against the switches again."""
+    import agentvoice_skill as av
+    _built(monkeypatch, tmp_path)
+    for off in ([], ["agentvoice-guide"], ["agentvoice"]):
+        cfg = cfg_factory(mainProgram="claude", omarchySkill=False, agentvoiceSkill=True, mainSkillsOff=off)
+        root = av.plugin_dir() if cfg.tools_for("")["agentvoiceSkill"] else None
+        made = agentfs.plugin_dir("main", None, cfg.skills_off_for(""), root)
+        given = {p.parent.name for p in Path(made).glob("skills/*/SKILL.md")} if made else set()
+        listed = {r["name"] for r in skillscan.builtin(cfg, "main") if r["delivered"]}
+        assert listed == given, off
+
+
+def test_one_switched_off_and_never_built_is_no_problem(cfg_factory, monkeypatch, tmp_path):
+    import agentvoice_skill as av
+    import omarchy_skill
+    monkeypatch.setattr(av, "skill_root", lambda: tmp_path / "x")
+    monkeypatch.setattr(omarchy_skill, "skill_root", lambda: tmp_path / "x")
+    cfg = cfg_factory(mainProgram="claude", omarchySkill=False, agentvoiceSkill=False)
+    assert [r["problem"] for r in skillscan.builtin(cfg)] == ["", "", ""]
+
+
+def test_both_listings_and_the_agents_tab_hold_them(cfg_factory, monkeypatch, tmp_path):
+    _built(monkeypatch, tmp_path)
+    cfg = cfg_factory(mainProgram="claude")
+    names = list(agentfs.RESERVED_SKILLS)
+    assert [r["name"] for r in skillscan.grouping(cfg, {"skills": []})["builtin"]] == names
+    assert [r["name"] for r in skillscan.lanes(cfg)["builtin"]] == names
+    assert [r["name"] for r in agentfs.catalog("main", cfg)["builtin_skills"]] == names
+    for page in ("CommunalPage.qml", "AgentToolsTab.qml"):
+        assert 'objectName: "builtinSkills"' in (ROOT / "pages" / page).read_text()

@@ -346,6 +346,7 @@ Column {
     // with a switch). No other agent's skills, and no Unused: those are on
     // Communal → Skills.
     readonly property var cards: c && Array.isArray(c.skill_cards) ? c.skill_cards : []
+    readonly property var builtinSkills: c && Array.isArray(c.builtin_skills) ? c.builtin_skills : []
     readonly property var fromCommunal: cards.filter(function(x) { return x.section === "communal" })
     readonly property var ownCards: cards.filter(function(x) { return x.section !== "communal" })
     readonly property int nativeCount: cards.filter(function(x) { return x.native === true }).length
@@ -863,6 +864,32 @@ Column {
           fontFamily: page.s.fontFamily
           fontSize: Style.font.caption
           onClicked: page.s.goTo("communal", "", "skills")
+        }
+      }
+      // The ones Agent Voice writes itself (skillscan.builtin): what each is
+      // and whether it has it. Their switches are the tool rows above.
+      Card {
+        objectName: "builtinSkills"
+        visible: toolsTab.builtinSkills.length > 0
+        title: "Agent Voice's own · " + toolsTab.builtinSkills.length
+        subtitle: "Written by Agent Voice. Their switches are under Built in, above."
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        Repeater {
+          model: toolsTab.builtinSkills
+          SkillCard {
+            required property var modelData
+            width: parent.width
+            title: modelData.name
+            subtitle: modelData.description
+            badge: "Agent Voice"
+            status: page.skillStatus(modelData)
+            statusUrgent: modelData.problem !== ""
+            dimmed: !modelData.delivered
+            details: page.skillDetails(modelData)
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+          }
         }
       }
       Card {

@@ -222,9 +222,11 @@ which agents read each note: tick the ones that may read it.
 
 ![Agents, Tools & skills: skills from Communal, each with Exclude, and the agent's own skills, each with a switch](docs/images/skills-2.png)
 
-Agent Voice also gives its agents two references of its own: the exact
-Omarchy commands and key bindings on your machine, and how Agent Voice
-itself works. So "how do I keep the mic open?" gets a real answer.
+Agent Voice also gives its agents three skills of its own: the exact
+Omarchy commands and key bindings on your machine, what you can say to Agent
+Voice, and what it can do and where to click. So "how do I keep the mic open?"
+and "how do I stop you asking about every edit?" get real answers. They are
+listed under **Communal**, Skills, and on each agent's **Tools & skills** tab.
 
 ## Application agents
 

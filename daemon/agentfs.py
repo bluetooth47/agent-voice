@@ -1480,9 +1480,9 @@ SKILL_BYTES_MAX = 2 * 1024 * 1024
 #: The index a backend with no skills of its own is told (section 3.6).
 SKILL_INDEX_MAX = 1500
 SKILL_INDEX_LINE = 160
-#: Names a folder skill may not take: the two Agent Voice builds itself, the
-#: Omarchy commands and (phase M14) how Agent Voice works.
-RESERVED_SKILLS = ("omarchy", "agentvoice")
+#: Names a folder skill may not take: the ones Agent Voice builds itself, the
+#: Omarchy commands and (phase M14) how Agent Voice works, in two.
+RESERVED_SKILLS = ("omarchy", "agentvoice", "agentvoice-guide")
 _SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 _FRONT_KEY = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)")
 
@@ -2004,12 +2004,12 @@ def plugins_dir() -> Path:
 def plugin_dir(agent_id: str, omarchy_root: str | None, off=frozenset(),
                agentvoice_root: str | None = None, communal_on: bool = True) -> str | None:
     """The folder a Claude agent is given with --plugin-dir: the Omarchy
-    skill (from `omarchy_root`, when it is wanted), the Agent Voice skill
-    (from `agentvoice_root`, phase M14, when it is wanted) and every skill
+    skill (from `omarchy_root`, when it is wanted), the two Agent Voice skills
+    (from `agentvoice_root`, phase M14, when they are wanted) and every skill
     this agent is to have, its own and the communal ones, less those
     switched off for it (`off`, skill_set's: phase M11). When it has no skill
-    of its own or communal one and only one built-in skill is wanted, that
-    skill's folder exactly, as before Phase 13.
+    of its own or communal one and only one built-in folder is wanted whole,
+    that folder exactly, as before Phase 13.
 
     Each file is copied whole, read without following links, with its
     executable bit kept; a skill that changes between the check and the
@@ -2021,7 +2021,11 @@ def plugin_dir(agent_id: str, omarchy_root: str | None, off=frozenset(),
     chosen = [s for s in skill_set(skills(me) if _valid_agent(me) else [],
                                    skills(COMMUNAL) if communal_on else [], off)
               if s["delivered"]]
-    if not chosen and not (omarchy_root and agentvoice_root):
+    import agentvoice_skill
+    # `agentvoiceSkill` is the switch for both; a name in `off` is that one.
+    ours = [n for n in agentvoice_skill.NAMES if off is None or n not in off]
+    if not chosen and not (omarchy_root and agentvoice_root) and (
+            not agentvoice_root or len(ours) == len(agentvoice_skill.NAMES)):
         return omarchy_root or agentvoice_root
     files: list[tuple[str, bytes, int]] = []
     files.append((".claude-plugin/plugin.json", (json.dumps({
@@ -2037,10 +2041,10 @@ def plugin_dir(agent_id: str, omarchy_root: str | None, off=frozenset(),
             files.append(("skills/omarchy/SKILL.md", src.read_bytes(), 0o600))
         except OSError:
             pass                        # built at install; none is no skill
-    if agentvoice_root:
-        src = Path(agentvoice_root) / "skills" / "agentvoice" / "SKILL.md"
+    for name in ours if agentvoice_root else ():
+        src = agentvoice_skill.skill_path(Path(agentvoice_root), name)
         try:
-            files.append(("skills/agentvoice/SKILL.md", src.read_bytes(), 0o600))
+            files.append((f"skills/{name}/SKILL.md", src.read_bytes(), 0o600))
         except OSError:
             pass                        # built by the daemon; none is no skill
     for s in chosen:
@@ -2675,7 +2679,7 @@ def catalog(agent_id: str, cfg) -> dict:
         if key in ("omarchySkill", "agentvoiceSkill") and not why:
             how = ("Loaded as a skill when a request needs it." if program in PLUGIN_PROGRAMS
                    else "A list of the commands, in what it is told." if key == "omarchySkill"
-                   else "One line saying where to read it, in what it is told.")
+                   else "One line for each of its two skills, saying where to read it.")
         tools.append({"key": key, "label": label, "choice": choices[key],
                       "global": cfg.get_bool(TOOL_GLOBALS[key]), "on": switched[key],
                       "can": not why, "why_not": why, "how": how,
@@ -2769,6 +2773,7 @@ def catalog(agent_id: str, cfg) -> dict:
             "chats": chats_row,
             "skills": entries,
             "skill_cards": skill_cards,
+            "builtin_skills": skillscan.builtin(cfg, me),
             "takes_communal": communal_on,
             "skills_readable": off is not None,
             "communal_readable": grouping_readable,
@@ -2986,7 +2991,8 @@ def prompt(agent_id: str, cfg, live_ids=None) -> dict:
         import omarchy_skill
         told.skill_text = "\n\n".join(t for t in (
             omarchy_skill.instructions() if tools["omarchySkill"] else "",
-            agentvoice_skill.instructions() if tools["agentvoiceSkill"] else "") if t)
+            agentvoice_skill.instructions(off=cfg.skills_off_for(aid))
+            if tools["agentvoiceSkill"] else "") if t)
     if told.has_tools and cls is not None:
         try:
             import tooldetect
@@ -3016,8 +3022,10 @@ def prompt(agent_id: str, cfg, live_ids=None) -> dict:
         names = [s["name"] for s in skill_set(skills(me) if _valid_agent(me) or me == MAIN else [],
                                               skills(COMMUNAL) if communal_on else [],
                                               cfg.skills_off_for(aid)) if s["delivered"]]
-        names += [n for n, on in (("omarchy", tools["omarchySkill"]),
-                                  ("agentvoice", tools["agentvoiceSkill"])) if on]
+        import agentvoice_skill
+        off = cfg.skills_off_for(aid) or ()
+        names += ["omarchy"] if tools["omarchySkill"] else []
+        names += [n for n in agentvoice_skill.NAMES if tools["agentvoiceSkill"] and n not in off]
         if names:
             beside.append({"label": "Skills it loads itself", "source": "its plugin folder",
                            "text": "", "note": "Loaded by " + _label(program) + " when a request "

@@ -14,7 +14,7 @@ import hold
 ON, OFF = "on", "off"
 _LEVEL = {"ask": "Ask first", "edits": "Edits", "trusted": "Trusted"}
 _TOOL = {"desktop": "Desktop tools", "browser": "Claude in Chrome", "omarchySkill": "Omarchy skill",
-         "agentvoiceSkill": "Agent Voice skill"}
+         "agentvoiceSkill": "Agent Voice skills"}
 _ABILITY = {"ask": "ask", "delegate": "give work", "message": "message", "pass": "pass you on"}
 _FIELD = {
     "projectDir": "Project folder", "endpointUrl": "Web address it sends to",

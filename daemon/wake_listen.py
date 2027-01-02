@@ -4344,7 +4344,7 @@ class Daemon:
             try:
                 result = agentvoice_skill.build(cfg=self.cfg)
                 self._av_skill_failed = None
-                print(f"  {CYA}agentvoice skill rebuilt: {result['chars']} characters{OFF}",
+                print(f"  {CYA}agentvoice skills rebuilt: {result['chars']} characters{OFF}",
                       flush=True)
             except Exception as e:          # a skill is never worth a turn
                 self._av_skill_failed = now
@@ -4484,8 +4484,9 @@ class Daemon:
         av_revision = None
         if agentvoice_root:
             try:
-                st = os.stat(Path(agentvoice_root) / "skills" / "agentvoice" / "SKILL.md")
-                av_revision = (st.st_mtime_ns, st.st_size)
+                av_revision = tuple((st.st_mtime_ns, st.st_size) for st in (
+                    os.stat(agentvoice_skill.skill_path(Path(agentvoice_root), n))
+                    for n in agentvoice_skill.NAMES))
             except OSError:
                 pass
         # The skills switched off for it are in the key too (phase M11): a
@@ -4510,7 +4511,9 @@ class Daemon:
                                             f"({type(e).__name__}){OFF}")
             # Tried again in a while even with nothing changed: a full disk
             # or a busy file clears on its own (Phase 13 review).
-            got, retry = omarchy_root or agentvoice_root, now + 30.0
+            # Agent Voice's folder is both its skills: not with one of them off.
+            whole = not set(agentvoice_skill.NAMES) & set(off or ())
+            got, retry = omarchy_root or (agentvoice_root if whole else None), now + 30.0
         cache[fid] = (key, got, retry)
         return got
 
@@ -4625,10 +4628,11 @@ class Daemon:
             if getattr(agent, "skills_unknown", "") != unknown:
                 agent.skills_unknown, changed = unknown, True
         if getattr(agent, "takes_skill_text", False) and getattr(agent, "has_tools", False):
-            # The Omarchy commands, then (phase M14) one line saying where to
-            # read how Agent Voice works.
+            # The Omarchy commands, then (phase M14) a line for each skill on
+            # how Agent Voice works, saying where to read it.
             want = "\n\n".join(t for t in (omarchy_skill.instructions() if skill_on else "",
-                                           agentvoice_skill.instructions() if av_on else "") if t)
+                                           agentvoice_skill.instructions(off=self.skills_off_for(p))
+                                           if av_on else "") if t)
             if getattr(agent, "skill_text", "") != want:
                 agent.skill_text, changed = want, True
         if getattr(agent, "crew_tools", False):

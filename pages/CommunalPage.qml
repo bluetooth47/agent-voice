@@ -795,14 +795,14 @@ Column {
     ToggleRow {
       objectName: "set-agentvoiceSkill"
       width: parent.width
-      label: "Agent Voice skill"
-      hint: waiting.first(["tool:*:agentvoiceSkill"], "Agents can look up how Agent Voice works (its spoken commands, wake phrases and " +
-            "settings) instead of guessing. It explains; it starts nothing.", true)
-      help: "Built from the daemon's own tables, so it matches what is installed, and built " +
-            "again when a command, a wake phrase or a setting changes. Claude Code loads it " +
-            "as a skill for the voice session only; Codex, Gemini, Antigravity and Copilot " +
-            "are told one line saying where to read it. Endpoints get nothing. It never " +
-            "teaches an agent to answer a permission question or change a setting: those " +
+      label: "Agent Voice skills"
+      hint: waiting.first(["tool:*:agentvoiceSkill"], "Agents can look up how Agent Voice works (what to say, what it can do and where each " +
+            "setting is) instead of guessing. They explain; they start nothing.", true)
+      help: "Two skills: agentvoice, for working by voice, and agentvoice-guide, for features, " +
+            "pages and settings. Built again when a command, a wake phrase or a setting " +
+            "changes. Claude Code loads them for the voice session only; Codex, Gemini, " +
+            "Antigravity and Copilot are told where to read each. Endpoints get nothing. They never " +
+            "teach an agent to answer a permission question or change a setting: those " +
             "stay yours."
       checked: page.s.setting("agentvoiceSkill", true) === true
       changed: page.s.changed("agentvoiceSkill")
@@ -1043,6 +1043,7 @@ Column {
   // own Tools & skills tab, is what does that.
   property var skillRows: null
   property var skillAgents: []
+  property var builtinSkills: []
   property bool skillsReadable: true
   property string skillError: ""
   property string skillQuery: ""
@@ -1069,6 +1070,7 @@ Column {
         page.skillError = ""
         page.skillRows = d.rows
         page.skillAgents = d.agents
+        page.builtinSkills = Array.isArray(d.builtin) ? d.builtin : []
         page.skillsReadable = d.readable !== false
       }
     }
@@ -1369,6 +1371,44 @@ Column {
             onCancelled: page.skillAsking = ""
           }
         }
+      }
+    }
+
+    // The ones Agent Voice writes itself (skillscan.builtin). No switch here:
+    // theirs are on Tools, and on each agent's Tools & skills tab.
+    Card {
+      objectName: "builtinSkills"
+      width: parent.width
+      visible: page.builtinSkills.length > 0
+      title: "Built in · " + page.builtinSkills.length
+      subtitle: "Agent Voice writes these and keeps them up to date. Switch them on or off on Tools."
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      Repeater {
+        model: page.builtinSkills
+        SkillCard {
+          required property var modelData
+          width: parent.width
+          title: modelData.name
+          subtitle: modelData.description
+          badge: "Agent Voice"
+          status: page.rowStatus(modelData)
+          statusUrgent: modelData.problem !== ""
+          dimmed: (modelData.has || []).length === 0
+          details: [{ label: "What it is for", value: modelData.description },
+                    { label: "Where", value: modelData.path }]
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+        }
+      }
+      ActionButton {
+        text: "Their switches: Tools →"
+        bordered: true
+        focusable: true
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        fontSize: Style.font.caption
+        onClicked: page.s.goTo("communal", "", "tools")
       }
     }
 

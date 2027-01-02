@@ -1,5 +1,13 @@
-"""The Agent Voice skill: how Agent Voice itself works, for the agents that run
-inside it (master plan M14; `voice-commands-notes.md`).
+"""The Agent Voice skills: how Agent Voice itself works, for the agents that run
+inside it (master plan M14; `voice-commands-notes.md`). Two, since 2027-01-01,
+with one switch (`agentvoiceSkill`) and one folder, and each fact in one of them:
+
+- `agentvoice`: working inside it. The spoken commands, the wake phrases, and
+  what is the person's to do.
+- `agentvoice-guide`: what it can do and where to click. The pages, how to do
+  common things, and every setting. Its words are `templates/agentvoice-guide.md`,
+  written by hand (the tests hold every page it names to a real one); the
+  settings under them are generated.
 
 Built from the same definitions the daemon uses rather than written by hand,
 so it cannot drift from them: the spoken-command table in `speech_text.py`
@@ -17,16 +25,16 @@ that at build time: a text that mentions one is not written.
 
 Two outputs, like the Omarchy skill (`omarchy_skill.py`):
 
-- a Claude Code plugin folder holding `skills/agentvoice/SKILL.md`, which
+- a Claude Code plugin folder holding `skills/NAME/SKILL.md` for each, which
   agentfs.plugin_dir copies into each Claude agent's own plugin folder
   beside `omarchy`, whatever the Omarchy switch says;
-- one index line, for a backend that runs commands here but loads no skill
+- one index line each, for a backend that runs commands here but loads no skill
   (Codex, Gemini, Antigravity, Copilot): where the file is, so it reads it
   when asked. An endpoint gets nothing: it runs nothing on this machine.
 
 The daemon builds it when `stale()` says so: a hash of this file,
-`speech_text.py`, `manifest.json`, the page files, the wake phrases and the
-commands-in-sentences mode. Run as a program: `agentvoice_skill.py build`
+`speech_text.py`, `manifest.json`, the page files, the guide's words, the wake
+phrases and the commands-in-sentences mode. Run as a program: `agentvoice_skill.py build`
 and `show`.
 """
 from __future__ import annotations
@@ -43,6 +51,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 
 NAME = "agentvoice"
+#: The second skill: features, pages and settings.
+GUIDE = "agentvoice-guide"
+NAMES = (NAME, GUIDE)
+GUIDE_TEMPLATE = Path(__file__).resolve().parent / "templates" / "agentvoice-guide.md"
 
 #: One SKILL.md may not be longer than the rest of the app allows any skill
 #: (agentfs.SKILL_MAX, the same 20,000 characters).
@@ -50,7 +62,7 @@ SKILL_MAX = 20000
 #: The index line for backends that load no skill (agentfs.SKILL_INDEX_LINE).
 INDEX_LINE_MAX = 160
 #: The longest note on one setting: the first sentence of its description, cut.
-SETTING_NOTE = 90
+SETTING_NOTE = 140
 
 #: Sidebar label by page file, as Settings.qml names them. A test holds this
 #: to the sidebar: a page added or renamed there fails until it is here.
@@ -100,8 +112,8 @@ def skill_root() -> Path:
     return paths.DATA_DIR / "agentvoice-skill"
 
 
-def skill_path(root: Path | None = None) -> Path:
-    return (root or skill_root()) / "skills" / NAME / "SKILL.md"
+def skill_path(root: Path | None = None, name: str = NAME) -> Path:
+    return (root or skill_root()) / "skills" / name / "SKILL.md"
 
 
 def plugin_dir() -> str | None:
@@ -307,18 +319,18 @@ def command_lines(table: dict) -> list[str]:
     return lines
 
 
-def markdown(table: dict, wake: list[dict], settings: list[dict],
-             pages: dict[str, str], note: int = SETTING_NOTE) -> str:
+def markdown(table: dict, wake: list[dict]) -> str:
+    """The `agentvoice` skill: working inside Agent Voice."""
     mode = table["mode"]
     undo = table["undo"]
     lines = [
         "---",
         f"name: {NAME}",
-        "description: How Agent Voice works, the voice assistant this conversation "
-        "runs in: the spoken commands and what each does, the wake phrases, "
-        "open mic, mute and stop, every setting and the page it is on, the "
-        "terminal commands to suggest, and what an agent cannot do for itself. "
-        "Use when asked how to do something with Agent Voice or why it behaves as it does.",
+        'description: "Working inside Agent Voice, the voice assistant this conversation '
+        "runs in: every spoken command and when it counts, the wake phrases, open mic, "
+        "mute and stop, and what only the person may do. Use before telling the person "
+        "what to say, and when something said did not do what they meant. For features, "
+        f'pages and settings, use {GUIDE}."',
         "---",
         "",
         "# Agent Voice",
@@ -337,6 +349,7 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
         "- Your reply is spoken, so say the phrase, not the file. “Say ‘keep listening’” "
         "is a good answer; a table is not.",
         "- If something here does not match what you see, say so rather than guess.",
+        f"- What Agent Voice can do, its pages and its settings are in the `{GUIDE}` skill.",
         "",
         "## Talking to it",
         "",
@@ -401,7 +414,8 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
               "page, and let them.",
               "",
               "- Changing a setting, a wake phrase, a voice, a permission or another "
-              "agent's folder: the settings window, on the page named below.",
+              "agent's folder: the settings window, on the page the "
+              f"`{GUIDE}` skill names.",
               "- Anything that lets an agent do more, changed any other way than on "
               "those pages, is saved but doesn't count until the person confirms it "
               "there. Say it is waiting for them, never that it is done.",
@@ -415,21 +429,39 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
               "For the person to run in a terminal. Suggest, do not run:",
               ""]
     lines += [f"- `{c}`: {what}" for c, what in SUGGEST]
-    lines += ["", "## Settings", "",
-              "Each setting, by the page of the settings window that changes it. Open "
-              "the window from the Agent Voice bar icon's panel. A setting is the "
-              "person's to change."]
-    lines += settings_lines(settings, pages, note) or [
-        "", "(The list of settings is not available on this install: the settings "
-        "window shows them all.)"]
     lines += ["", "## Files", ""] + files_lines()
     return "\n".join(lines) + "\n"
 
 
-def build_text(cfg=None, *, table=None, wake=None, settings=None, pages=None) -> str:
-    """The SKILL.md as it would be written now. `cfg` supplies the wake
-    phrases and the commands-in-sentences mode; the rest default to the live
-    definitions."""
+def guide_markdown(settings: list[dict], pages: dict[str, str], note: int = SETTING_NOTE) -> str:
+    """The `agentvoice-guide` skill: the template, then every setting."""
+    lines = [
+        "---",
+        f"name: {GUIDE}",
+        'description: "What Agent Voice can do and where to click: its features, pages and '
+        "settings. Use for any question about how you or the other agents behave here or how "
+        "to change it: what you ask permission for, tools, skills, voices, agents working "
+        "together, saved chats, being told when a build, download or chat finishes. The "
+        "person talks to you through Agent Voice, so your program's own shortcuts, modes and "
+        f'settings files are the wrong answer. For what to say out loud, use {NAME}."',
+        "---",
+        "",
+        GUIDE_TEMPLATE.read_text(encoding="utf-8").strip(),
+        "",
+        "## Every setting",
+        "",
+        "By the page that changes it: its name, its key, its default and what it does.",
+    ]
+    lines += settings_lines(settings, pages, note) or [
+        "", "(The list of settings is not available on this install: the settings "
+        "window shows them all.)"]
+    return "\n".join(lines) + "\n"
+
+
+def build_text(cfg=None, *, table=None, wake=None) -> str:
+    """The `agentvoice` SKILL.md as it would be written now. `cfg` supplies
+    the wake phrases and the commands-in-sentences mode; the rest default to
+    the live definitions."""
     import speech_text
     if table is None or wake is None:
         if cfg is None:
@@ -438,12 +470,17 @@ def build_text(cfg=None, *, table=None, wake=None, settings=None, pages=None) ->
         import voice_commands
         wake = voice_commands.wake_phrases(cfg) if wake is None else wake
         table = speech_text.table(wake, cfg.commands_in_sentences()) if table is None else table
+    return markdown(table, wake)
+
+
+def build_guide(*, settings=None, pages=None) -> str:
+    """The `agentvoice-guide` SKILL.md as it would be written now."""
     settings = manifest_settings() if settings is None else settings
     pages = page_of_keys() if pages is None else pages
-    # Eight agents and a long manifest could pass the limit: the notes on
-    # the settings are cut shorter before anything is refused.
-    for note in (SETTING_NOTE, 60, 40, 20):
-        text = markdown(table, wake, settings, pages, note)
+    # A long manifest could pass the limit: the notes on the settings are cut
+    # shorter before anything is refused.
+    for note in (SETTING_NOTE, 110, 90, 60, 40, 20):
+        text = guide_markdown(settings, pages, note)
         if len(text) <= SKILL_MAX:
             break
     return text
@@ -451,33 +488,39 @@ def build_text(cfg=None, *, table=None, wake=None, settings=None, pages=None) ->
 
 # --- index line, build, stale ---------------------------------------------------------
 
-def index_line(path: Path | None = None) -> str:
-    """The one line a backend that loads no skill is told, within
+#: What each skill is for, in an index line: in full, and where the path
+#: leaves no room for that.
+_INDEX = {NAME: ("working inside Agent Voice (spoken commands, wake phrases, your limits)",
+                 "working inside Agent Voice"),
+          GUIDE: ("what Agent Voice can do and where to click (pages, settings)",
+                  "what it can do, and where")}
+
+
+def index_line(path: Path | None = None, name: str = NAME) -> str:
+    """The one line a backend that loads no skill is told of one, within
     INDEX_LINE_MAX, naming the file to read. Empty when the path is too
     long for a line that still says what the file is for."""
-    path = path or skill_path()
-    for head in (f"- {NAME}: how Agent Voice works (spoken commands, wake phrases, settings); "
-                 "read ",
-                 f"- {NAME}: how Agent Voice works; read "):
-        line = f"{head}{path} when asked"
+    path = path or skill_path(name=name)
+    for what in _INDEX[name]:
+        line = f"- {name}: {what}; read {path} when asked"
         if len(line) <= INDEX_LINE_MAX:
             return line
     return ""
 
 
-def instructions(root: Path | None = None) -> str:
-    """The text a backend with no skill loader is given: the index line and
-    one sentence on how to use the file, or "" when nothing is built."""
+def instructions(root: Path | None = None, off=frozenset()) -> str:
+    """The text a backend with no skill loader is given: an index line for
+    each skill built and not in `off` (the agent's skillsOff), and one
+    sentence on how to use them, or "" when there is none."""
     root = root or skill_root()
-    target = skill_path(root)
-    if not target.is_file():
+    lines = [index_line(skill_path(root, n), n) for n in NAMES
+             if n not in (off or ()) and skill_path(root, n).is_file()]
+    lines = [x for x in lines if x]
+    if not lines:
         return ""
-    line = index_line(target)
-    if not line:
-        return ""
-    return ("Agent Voice, the voice assistant you run in, has a reference file. "
-            "When asked how it works, read it with your file tools and explain; "
-            "do not run its commands yourself:\n" + line)
+    return ("Agent Voice, the voice assistant you run in, has reference files. "
+            "When asked how it works, read the one that fits with your file tools and "
+            "explain; do not run its commands yourself:\n" + "\n".join(lines))
 
 
 _digests: dict[tuple, str] = {}
@@ -506,7 +549,8 @@ def _digest(path: Path) -> str:
 
 def stamp(cfg=None, *, wake=None, mode=None) -> str:
     """What the skill is built from: this file, speech_text.py, the manifest,
-    the page files, the wake phrases and the commands-in-sentences mode."""
+    the page files, the guide's words, the wake phrases and the
+    commands-in-sentences mode."""
     if cfg is None and (wake is None or mode is None):
         from runtime import Config
         cfg = Config()
@@ -518,7 +562,7 @@ def stamp(cfg=None, *, wake=None, mode=None) -> str:
     here = Path(__file__).resolve().parent
     src = source_root()
     parts = [_digest(Path(__file__)), _digest(here / "speech_text.py"),
-             _digest(src / "manifest.json") if src else "-"]
+             _digest(src / "manifest.json") if src else "-", _digest(GUIDE_TEMPLATE)]
     if src:
         parts += [_digest(f) for f in _page_files(src / "pages")]
     parts.append(json.dumps([[w.get("id"), w.get("label"), w.get("phrase")] for w in wake],
@@ -532,7 +576,7 @@ def stale(cfg=None, root: Path | None = None) -> bool:
     root = root or skill_root()
     try:
         return ((root / "stamp").read_text().strip() != stamp(cfg)
-                or not skill_path(root).is_file())
+                or not all(skill_path(root, n).is_file() for n in NAMES))
     except OSError:
         return True
 
@@ -550,29 +594,32 @@ class SkillRefused(Exception):
 
 
 def build(root: Path | None = None, cfg=None, **parts) -> dict:
-    """Write the plugin folder. Returns {"chars", "path"}. Raises
-    SkillRefused, writing nothing, when the text is over SKILL_MAX or holds a
-    fragment forbidden() names."""
+    """Write the plugin folder, both skills or neither. Returns {"chars",
+    "path"}. Raises SkillRefused, writing nothing, when a text is over
+    SKILL_MAX or holds a fragment forbidden() names."""
     root = root or skill_root()
     if cfg is None and ("wake" not in parts or "table" not in parts):
         from runtime import Config
         cfg = Config()
-    text = build_text(cfg, **parts)
-    if len(text) > SKILL_MAX:
-        raise SkillRefused(f"the skill is {len(text)} characters; the limit is {SKILL_MAX}")
-    bad = forbidden(text)
-    if bad:
-        raise SkillRefused("the skill would mention " + ", ".join(repr(b) for b in bad))
+    texts = {GUIDE: build_guide(**{k: parts[k] for k in ("settings", "pages") if k in parts}),
+             NAME: build_text(cfg, **{k: parts[k] for k in ("table", "wake") if k in parts})}
+    for name, text in texts.items():
+        if len(text) > SKILL_MAX:
+            raise SkillRefused(f"the {name} skill is {len(text)} characters; the limit is {SKILL_MAX}")
+        bad = forbidden(text)
+        if bad:
+            raise SkillRefused(f"the {name} skill would mention " + ", ".join(repr(b) for b in bad))
     _write(root / ".claude-plugin" / "plugin.json", json.dumps({
         "name": "agentvoice-help",
         "version": "1.0.0",
         "description": "How Agent Voice works, for the agents that run in it, built "
                        "from its own tables.",
     }, indent=2) + "\n")
-    _write(skill_path(root), text)
+    for name, text in texts.items():
+        _write(skill_path(root, name), text)
     _write(root / "stamp", stamp(cfg, wake=parts.get("wake"),
                                  mode=(parts["table"]["mode"] if "table" in parts else None)) + "\n")
-    return {"chars": len(text), "path": str(root)}
+    return {"chars": sum(map(len, texts.values())), "path": str(root)}
 
 
 def main(argv: list[str]) -> int:
@@ -582,16 +629,16 @@ def main(argv: list[str]) -> int:
         except SkillRefused as e:
             print(f"agentvoice skill: not built: {e}", file=sys.stderr)
             return 1
-        print(f"agentvoice skill: {result['chars']} characters -> {result['path']}")
+        print(f"agentvoice skills: {result['chars']} characters -> {result['path']}")
         return 0
     if argv[:1] == ["show"]:
         try:
-            print(build_text(), end="")
+            print(build_guide() if argv[1:2] == [GUIDE] else build_text(), end="")
         except OSError as e:
             print(f"cannot read the settings: {e}", file=sys.stderr)
             return 1
         return 0
-    print("usage: agentvoice_skill.py build|show", file=sys.stderr)
+    print("usage: agentvoice_skill.py build|show [agentvoice-guide]", file=sys.stderr)
     return 2
 
 

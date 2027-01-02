@@ -170,11 +170,12 @@ TOUR_DENIED = "Only the guide has this tool. Nothing was run."
 #: write. Its id is reserved (runtime.RESERVED_IDS), so no configured agent
 #: runs under this rule or past it.
 GUIDE_ID = "guide"
-#: Its two skills, as Claude Code names them: together in the plugin folder
-#: agentfs.plugin_dir makes ("agentvoice:"), or either one alone from its
-#: own plugin (omarchy_skill, agentvoice_skill). No skill of anyone's own.
-GUIDE_SKILLS = {"agentvoice:agentvoice", "agentvoice:omarchy",
-                "agentvoice-omarchy:omarchy", "agentvoice-help:agentvoice"}
+#: Its three skills, as Claude Code names them: together in the plugin folder
+#: agentfs.plugin_dir makes ("agentvoice:"), or from their own plugins
+#: when there is only one (omarchy_skill, agentvoice_skill). No skill of anyone's own.
+GUIDE_SKILLS = {"agentvoice:agentvoice", "agentvoice:agentvoice-guide", "agentvoice:omarchy",
+                "agentvoice-omarchy:omarchy", "agentvoice-help:agentvoice",
+                "agentvoice-help:agentvoice-guide"}
 GUIDE_DENIED = ("The guide only explains and points: it reads, and it never runs, writes or "
                 "changes anything. Tell the person where to click instead.")
 
@@ -182,7 +183,7 @@ GUIDE_DENIED = ("The guide only explains and points: it reads, and it never runs
 def guide_refusal(tool_name: str, tool_input) -> str:
     """Why the Guide may not use this tool, or "" when it may go on to the
     ordinary checks -- which, for the Guide, refuse where they would ask
-    (_ask). Its point-at tools, its two skills and plain reads; nothing
+    (_ask). Its point-at tools, its three skills and plain reads; nothing
     else, at any level and whatever a chat was granted."""
     if tool_name.startswith(TOUR_PREFIX) and tool_name[len(TOUR_PREFIX):] in TOUR_TOOLS:
         return ""

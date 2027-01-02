@@ -311,7 +311,7 @@ def fixed_tools(monkeypatch):
     monkeypatch.setattr(tooldetect, "delivery", lambda *a, **k: {
         "servers": {}, "codex_on": {}, "codex_off": [], "clis_on": ["gh"], "clis_off": ["stripe"]})
     monkeypatch.setattr(omarchy_skill, "instructions", lambda root=None: "OMARCHY COMMANDS")
-    monkeypatch.setattr(agentvoice_skill, "instructions", lambda root=None: "AGENT VOICE LINE")
+    monkeypatch.setattr(agentvoice_skill, "instructions", lambda root=None, off=(): "AGENT VOICE LINE")
     monkeypatch.setattr(agentvoice_skill, "plugin_dir", lambda: None)
     monkeypatch.setattr(omarchy_skill, "plugin_dir", lambda: None)
 

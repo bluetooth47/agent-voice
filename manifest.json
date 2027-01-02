@@ -703,9 +703,9 @@
       {
         "key": "agentvoiceSkill",
         "type": "bool",
-        "label": "Agent Voice skill",
+        "label": "Agent Voice skills",
         "defaultValue": true,
-        "description": "Let agents look up how Agent Voice works (its spoken commands, wake phrases and settings), built from its own tables. It explains; it starts nothing."
+        "description": "Let agents look up how Agent Voice works: its spoken commands, what it can do, and where each setting is. It explains; it starts nothing."
       },
       {
         "key": "mainNotesWrite",

@@ -47,6 +47,8 @@ the module. Where a document and the code disagree, the code is right: fix the d
 | A setting | manifest, `DEFAULTS`, one page's control, its entry in `ui/SettingsIndex.js` (search) | yes |
 | A file added, renamed or removed in `pages/` or `ui/` | that folder's `qmldir` | yes |
 | A new module in `daemon/` | its row in `docs/CODEBASE.md` section 4 | yes |
+| A page or tab, added or renamed | `daemon/templates/agentvoice-guide.md`, what agents tell the person | yes |
+| A feature, or how something is done | the same file | **no** |
 | A guide in `docs/dev/` | its row in `AGENTS.md` | yes |
 | This skill | both copies: `.agents/skills/` and `.claude/skills/` | yes |
 | How something is laid out or talks to something else | the section of `docs/CODEBASE.md` that describes it | **no** |
