@@ -35,9 +35,9 @@ than 0-with-a-decision or 2 as a *non-blocking* error -- which means the tool
 proceeds. So a traceback, a timeout, a missing interpreter, a space in `$HOME`
 breaking the hook command: each of those is not "the guard broke", it is "the
 guard was absent, and the thing ran". Anything that reaches that state is the
-highest severity in this codebase. `CLAUDE.md` documents the four shapes of
+highest severity in this codebase. [docs/dev/security.md](docs/dev/security.md) documents the shapes of
 this that have already been fixed, which is a good place to start looking for
-the fifth.
+the next.
 
 **A locked screen that still answers.** A machine that responds to its wake
 word behind a lock screen undoes every permission decision in the project by
@@ -83,7 +83,7 @@ even if nothing malicious is ever hosted.
   is why openWakeWord and the personal verifier exist. See
   `bench/FINDINGS.md`.
 - **Unpinned Python dependencies.** `requirements*.txt` give ranges on
-  purpose, and `CLAUDE.md` explains the tradeoff and that a refresh routine
+  purpose, and `docs/dev/installing-and-deploying.md` explains the tradeoff and that a refresh routine
   has to exist before a lockfile does. Worth arguing about in an issue; not a
   report.
 - **Models downloaded at install.** Those are pinned by revision and verified

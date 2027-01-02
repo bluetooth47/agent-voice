@@ -159,7 +159,7 @@ quick_ok() {
   case $1 in
     */../*|*$'\n'*) return 1 ;;
     pages/*/*|ui/*/*|tests/*/*) return 1 ;;
-    pages/*.qml|ui/*.qml|tests/test_*.py|docs/*.md|README.md|CHANGELOG.md|CLAUDE.md) return 0 ;;
+    pages/*.qml|ui/*.qml|tests/test_*.py|docs/*.md|README.md|CHANGELOG.md|CLAUDE.md|AGENTS.md) return 0 ;;
     bin/agentvoice-deploy|bin/agentvoice-check) return 0 ;;   # the developer's own tools
   esac
   return 1

@@ -1,8 +1,9 @@
 # Agent Voice: codebase summary for agents
 
-Written 2026-11-21 against branch `orders-guard` at `92c71ff`. Read this
-first, then `CLAUDE.md` (the binding rules for working here), then the module
-you will touch. Every module in `daemon/` opens with a long docstring
+How the code is laid out and why. Read the section you need, not all of it. The
+rules for working here are in `AGENTS.md` and the guides in `docs/dev/`. Written
+2026-11-21, and kept up since: a module missing from it fails a test
+(`tests/test_dev_docs.py`). Every module in `daemon/` opens with a long docstring
 explaining why it exists. Read that docstring before changing the module.
 Where a docstring and the code disagree, the code wins. (The `collab.py`
 and `crew_mcp.py` docstrings that said crew calls travel as files were
@@ -188,7 +189,10 @@ bench/               benchmarks, FINDINGS.md (measured claims, through §53), ba
                      preview/ (QML renderer: `preview.sh` draws on the desktop, `headless.sh` on a
                      sway of its own, several at once; targets in preview/targets/, `notes.seed.py` seeds the notes ones), latency/preamble/roster benches, install-in-a-box
 CHANGELOG.md         what each milestone changed, newest first
-CLAUDE.md            the working rules, for people and agents alike
+AGENTS.md            the rules every agent needs, and where to find the rest (CLAUDE.md loads it)
+docs/dev/            the working guides: one for each kind of change
+.agents/skills/, .claude/skills/   the `agentvoice-dev` skill, the same file twice: Codex reads the
+                     first, Claude Code the second, and a plugin may hold no symlinks
 ```
 
 ---
@@ -223,7 +227,7 @@ This file is the entry point (`main()`), and its structure is:
 - **`Pipeline`** owns the models: wake engine, Whisper (faster-whisper) for
   transcription, and Vosk partials. `Pipeline.apply()` *reconciles* them
   against config: it compares a spec and rebuilds only when that spec
-  changes. Read the reconcile rules in CLAUDE.md before adding any
+  changes. Read the reconcile rules in docs/dev/daemon.md before adding any
   model-backed setting. `_release()` frees the replaced model and calls
   `malloc_trim`.
 - **`Daemon`** holds all the state:
@@ -431,6 +435,7 @@ This file is the entry point (`main()`), and its structure is:
 | `desktop_mcp.py` | Stdlib-only MCP stdio server `agentvoice-desktop`: window/workspace/editor/browser tools via Hyprland. `servers()` returns its entry; `serve(handler=)` is shared with crew_mcp. Enabled per agent by `tools_for`. |
 | `omarchy_skill.py` | Generates the Omarchy skill from `omarchy commands --json` + `hyprctl binds -j`. |
 | `agentvoice_skill.py` | M14: generates the Agent Voice skill, how Agent Voice itself works, **explain only** (question 7): the command table (`speech_text.table`: every phrase, effect and where it counts, the mode now in force), each agent's wake phrase (as escaped JSON strings; a phrase that is not plain words is left out), every setting with its page (label and first sentence from `manifest.json`, page from the `put("key"` calls in `pages/`), what an agent cannot do itself (a terminal handoff ends the turn it is said in), the `agentvoice` commands to *suggest* (never run), and the files from `paths.py`. **Never teaches** what the orders guard asks about: `forbidden()` matches every fragment the guard matches on a command (card answers, passes, skill and note moves, folder writes, the guarded folders) plus `permit`, `bar set`, `shell.json`, and `build()` writes nothing when the text holds one; a command whose terminal form the guard asks about (`agentvoice pass …`) is not printed as the person's way. At most 20,000 characters (the settings notes are cut shorter before anything is refused). `stale()` is a hash of the generator, `speech_text.py`, `manifest.json`, the page files, the wake phrases and the mode, kept per file while its size and mtime stay. The daemon builds it in `reconcile_extras` (`_refresh_agentvoice_skill`; a refused build is said once and not retried until an input changes). Delivered per agent by `agentfs.plugin_dir` beside `omarchy` (Claude Code, whatever the Omarchy switch says) and as one index line, ≤160 characters, in `skill_text` for the other CLIs; an endpoint gets nothing. `agentvoice` is a reserved skill name. `python daemon/agentvoice_skill.py show|build`. |
+| `guide.py`, `tour_mcp.py` | The Guide: a temporary agent that talks the tour through. `guide.py` is its route, its instructions (`templates/guide.md`), what it is equipped with and its session; `tour_mcp.py` is its one server (`show`, `targets`, `clear`, `offer`, `guide_search`). |
 | `guide_search.py` | The Guide's own search, behind `guide_search(words)` on `tour_mcp.py`, since no Claude agent has Glob or Grep. Words in, up to four short passages out, from a list of files written in the code (`GUIDE_FILES`: README, the application agent guide, the manifest's setting descriptions); `install.sh` copies them beside the installed daemon. |
 | `endpoints.py` | Endpoint helper CLI: clean URL, list models, test, keys, reasoning text. M26: `probe_local()` (`endpoint probe-local`): `GET /v1/models` on 127.0.0.1:11434 (Ollama) and :8080 (llama.cpp), no proxy, no redirects, no key; About's Look. |
 | `diagnostics.py` | M26, About: `about()` (the plugin folder's commit and branch beside `read_stamp(DATA_DIR/app)`, which reads install.sh's VERSION tolerantly: line one as always, then `commit=`, `branch=`, `installed=`; `compare()` asks git whether the daemon files differ between the two); `report()` (Copy diagnostics: settings shown only by kind through `settings_summary`, journal lines only when they fully match a `STRUCTURAL` shape, read with `-o json`, each `\r`/`\n` piece judged alone; home collapsed, keys masked last); `copy()` (wl-copy on stdin, its pipes to /dev/null); `update_check()` (one `ls-remote` of the tracked remote, or origin, or none); `backends()` (each backend not found / installed / answered, the last from `stats.record_answer` only). git runs with `core.fsmonitor=`, `protocol.ext.allow=never`, no prompts. |
@@ -439,6 +444,26 @@ This file is the entry point (`main()`), and its structure is:
 | `supertonic.py` | The second speech engine: Supertonic 3 through sherpa-onnx, ten voices (`supertonic_m1-high` … `supertonic_f5-high`, `paths.SUPERTONIC_VOICES`) as speaker numbers over one shared model (`engine()`, weakly held). `SupertonicVoice` stands in for `PiperVoice` inside `runtime.Speaker`; `spoken()` writes numbers and symbols as words first, because the model misreads digits (FINDINGS §59). `runnable()`/`usable()` decide the fallback to a Piper voice. `voices.py` fetches and unpacks its archive; `install.sh` does the same when a Supertonic voice is configured. |
 | `verifier.py` | Train/load a personal wake verifier. |
 | `monitor.py`, `wake_test.py`, `wake_auto.py` | Live wake scores; "say it ten times" test; automatic test with synthesized clips. |
+| `appsettings.py` | An application agent's settings file (`load_page`, untrusted until checked) and the person's choices, sealed in `DATA/app-agents/<id>/choices.json`. Broken or hand-changed choices stop the agent. |
+| `apprules.py` | The one judge of the rules the person sets for an application agent, and of the shared "never touch" list. It only narrows; what it can't read or doesn't know it refuses. |
+| `appschemas.py` | The format 2 schemas held as text, because the installed daemon has no `docs/`. Equal to the files in `docs/app-agents/` (tested). |
+| `apptools.py`, `app_mcp.py` | Agent Voice's own tools for an application agent: `apptools` registers them, decides who is due one and answers the call in the daemon; `app_mcp` is the stdio server, which decides nothing. |
+| `appindex.py` | File search for application agents: a boxed helper with no network reads the files, and every answer is judged again as it is given. No box, no search. |
+| `appasks.py` | `ask_app`: one application agent asks another its approved manifest names. Only the tool; `crew_links.asks_refusal` judges. |
+| `appproposals.py` | `settings_propose`, "Change it by talking": the agent proposes values, a card shows before and after, and only the person's yes writes. |
+| `appservices.py` | What the daemon runs for application agents (index, watches, opening files): each registers one object with `start`, `poll`, `locked`, `stop` and so on. |
+| `appturns.py`, `appactivity.py` | A turn noted as it goes by: what it did and which files it wrote, for the services and for the newest 40 lines on the agent's page. Never evidence for a decision. |
+| `appreport.py` | What `agentvoice app list --json` says of an agent's settings, rules and whether it would start. Reads only; what only the person may see needs `--page`. |
+| `app_open.py` | Opens the picture or page an application agent just saved. |
+| `appwatch.py`, `appwatch_local.py`, `appwatch_sessions.py`, `appwatch_windows.py` | Watches, which only look: the list and its engine, then this machine's state, the programs' own session records, and window pictures, which are kept nowhere. |
+| `callerword.py` | The caller word (`=person`, an agent's id, or `ASKER+ORIGIN`): the one place it is taken apart. |
+| `hold.py`, `held_settings.py`, `held_report.py` | Hold and show: an added power the person didn't confirm on Agent Voice's own pages doesn't count until they do. The record, which settings are powers, and what the pages are told. |
+| `focused.py` | How an application agent on Antigravity is described: held to its folders, told the rest. `DISCLOSURE` is what the person is told of it; nothing in it is called enforced. |
+| `agy_sandbox.py`, `agy_guard.py` | The closed box an application agent runs in on Antigravity, and the allow-list hook and checks that run inside it. No box, no start. |
+| `glob_reach.py` | Whether a listing could return a file from a private folder, for the hook. |
+| `mentions.py` | An `@path` in a prompt made plain text again, since Claude Code reads those with no tool call. |
+| `guide_points.py` | What the Guide may point at and offer, and the one place its pointing is judged. |
+| `native_libs.py` | Loads Vosk without letting its old libstdc++ answer for the system's. |
 | `templates/agent/{role,personality,instructions}.md`, `templates/communal/{rules,defaults}.md` | Seeds for new folders; a leading `<!-- -->` comment is never sent. |
 | `vocab.txt`, `agentvoice.toml` | Default custom vocabulary; fallback config. |
 
@@ -558,6 +583,7 @@ byte.
 | `codex.py` | `codex exec --json`, `thread_id` resume; options before `resume`; carried across a level or model change (recorded; a model change makes Codex emit a warning `error` item, then answer). Crew server via `crew_mcp.codex_config` (`--guard` below Trusted); every server in its own `config.toml` not switched on for this agent gets `-c mcp_servers.<name>.enabled=false` (M10), read from the file at the turn (naming one that is not there stops Codex starting); `mcp_on` holds the digest of each approved definition (`tooldetect.spec_digest`), so one rewritten since the scan is disabled; a file that cannot be read whole (over 4 MB or 1000 servers, not TOML), or an unapproved server whose name `-c` cannot carry (a dot: quoting is refused too), stops the turn with the reason (`ConfigUnaccounted`); the skills switched off for this agent (M11, `skills_off`) as one `-c skills.config=[{name="…",enabled=false},…]`, which Codex merges with config.toml's own (recorded), and no turn when those cannot be named (`skills_unknown`); below Trusted Codex refuses MCP calls itself (recorded); `--ephemeral` side turns. Read-only unless trusted. Keeps `ask_permission` so a refresh no longer rebuilds it (Phase 9 fix). |
 | `gemini.py` | Plain text, one-shot, **no memory**; `--approval-mode plan`. |
 | `antigravity.py` | `agy`. At Ask a turn runs through `agy acp`: each `session/request_permission` is a card (`permission_hook.ask_card`), answered `allow_once` only on a checked yes and `reject_once` otherwise, never `allow_always`; the mode is set to `default` before every prompt; a refusal nobody heard about is said (replayed from `tests/fixtures/acp/`). Trusted and turns with no tools use print mode (stream-json, `--conversation` resume; a refusal there arrives as `denied_actions`). Not carried across a level change (no recorded turn: agy was not signed in during M2), so it starts fresh and says why. |
+| `listed_models.py` | The model lists Antigravity and Gemini print when asked, kept in a file and refreshed on a thread. |
 | `cli_agent.py` | Plain-stdout template; only `copilot` remains (no memory). |
 | `openai_compat.py` | Any `/chat/completions` endpoint. History replayed, capped by `endpointHistoryTurns`. |
 | `__init__.py` | `load()` picks the backend. The main agent follows `omarchy default agent` unless `mainProgram` or an endpoint URL overrides it. |
@@ -1176,7 +1202,7 @@ Commands that are not signals are written atomically to `$RUNDIR/command`.
 
 ## 9. Security model (do not weaken)
 
-Summarized from CLAUDE.md; read the full text there.
+Summarized; the full text is in `docs/dev/security.md`.
 
 - The permission hook **fails closed**: every exit path emits a decision,
   its command is `shlex.quote`d, and Claude's hook entry has
@@ -1203,15 +1229,15 @@ Summarized from CLAUDE.md; read the full text there.
   and about writes to what the shell runs (`~/.config/omarchy`, this
   plugin's checkout) and the daemon's installed code (`app/`, `venv/`).
   Not sound against a same-user process set on defeating it (see
-  CLAUDE.md); below Trusted an agent cannot become one unasked.
+  docs/dev/security.md); below Trusted an agent cannot become one unasked.
   Since M8 it also asks about `agentvoice pass`, `collab.py pass`,
   `agentvoice chats share` and anything under `$RUNDIR/crew`: a pass the
   person files is governed only by quarantine, so an agent that filed one
   itself would step round its crew links. `CREW_WORDS` now also holds
   `agentvoice type`, `talk-to`, `try`, `guide`, `chats continue` and
   Claude Code's `cc-socks`.
-- **Application agents** (only on Claude Code; every other backend's
-  `APP_SUPPORT` refuses):
+- **Application agents** (on Claude Code, or on Antigravity in a closed box,
+  `agy_sandbox.py`; the other backends refuse. What follows is Claude Code's guard):
   - The full guard at every level, Trusted included: the hook on every
     tool, and deny first. `decide()` runs the app gate before anything can
     allow, and every failure in it denies.
@@ -1228,9 +1254,10 @@ Summarized from CLAUDE.md; read the full text there.
     card every time.
   - Excluded paths are refused, never asked (`exclusions.py`): a tool the
     matcher cannot judge, or an unreadable ignore file, refuses every call.
-  - No chains: one starts nothing with another agent and searches no
-    chat (`crew_mcp.starts_nothing`, `collab._caller`). Links go into it
-    only (ask, delegate), and none comes out of it.
+  - It has no collaboration tools and searches no chat
+    (`crew_mcp.starts_nothing`, `collab._caller`). Links go into it only
+    (ask, delegate). Its one way out is `ask_app`, to an application agent
+    its approved manifest names, with no third hop (`appasks.py`).
   - The init gate (HPC): until the daemon has checked this turn's init,
     every tool is denied (`_init_verdict`), and a turn whose init loaded
     anything unapproved is ended (`_init_refusal`).
@@ -1250,7 +1277,8 @@ Summarized from CLAUDE.md; read the full text there.
   another agent's words are never the user's approval; targets run at their
   own level in their own per-chat session.
 - Agent folders refuse every symlink. The audit log never holds text.
-- Search tools (`CONTENT_SEARCH`) are judged by what `rg --files` would read.
+- Glob and Grep are refused to every Claude agent (`SEARCH_REFUSED`): a search
+  can't be judged before it runs.
 - **Extra flags and environment variables (M17)** are checked in the
   adapter at launch against a per-program denylist (`launch_extras.py`),
   refused even after a confirm and whoever wrote the setting; a refusal
@@ -1274,8 +1302,8 @@ Summarized from CLAUDE.md; read the full text there.
 ## 10. Development workflow
 
 - **Where:** in the clone, `~/Projects/agent-voice`. The plugin folder
-  changes only through `bin/agentvoice-deploy` (see CLAUDE.md, "Where to
-  work").
+  changes only through `bin/agentvoice-deploy` (see
+  `docs/dev/installing-and-deploying.md`).
 - **Before any commit:** run `./bin/agentvoice-check`: static checks
   (settings ↔ UI, parse, shellcheck-ish, pinned downloads, QML property
   lint -- qmllint's `missing-property`, and since M6 `duplicated-name` and
@@ -1299,22 +1327,16 @@ Summarized from CLAUDE.md; read the full text there.
   voice turn in progress**, including the one you may be running inside. Do
   it last, or ask the user.
 - **Git:**
-  - Each phase got its own branch (`phase-8` … `phase-16`), each built on
-    the last; `orders-guard` is off `phase-16`. Older: `dev`, `main`,
-    `phase-b` … `phase-g`, `latency-2`, `test-fixes`,
-    `voice-latency-and-conversation`.
+  - Work on a branch of its own off `dev`. `main` follows `dev`.
   - **Push only to the `fork` remote (bluetooth47/agent-voice). Never push to
     duaneoca/agent-voice** (`upstream` in the clone; its push URL is
     disabled).
-  - The redesign round runs as phases M0–M30 (`notes/master-plan.md`),
-    branch `phase-mN`, notes `phaseMNnotes.md`.
   - The user's own uncommitted work may be in the tree, so don't commit
     blindly.
   - End commit messages with the Co-Authored-By line.
 - **Claims:** measure before asserting, and record numbers in
   `bench/FINDINGS.md`. Correct wrong claims in place.
-- **Phase process:** after each phase, write `phaseNnotes.md`; Codex reviews
-  each phase (first and second pass) and fixes land as separate commits.
+- **The steps, and what else to update:** the skill `agentvoice-dev`.
 - **The user is often using the desktop while you work:** never drive the
   real pointer.
 
@@ -1322,17 +1344,17 @@ Summarized from CLAUDE.md; read the full text there.
 
 ## 11. Current state
 
-`CHANGELOG.md` says what each milestone built, newest first, and what was
-checked. Measured claims are in `bench/FINDINGS.md`. The multi-agent
-redesign is built and merged into `multi-agent`; nobody has run it as the
-service yet. `docs/multi-agent-hand-test.md` holds the deploy steps and the
-hand test, and `bench/FINDINGS.md` section 64 what nobody has measured.
-The application agent environment (manifests, approval on its tab, the
-guard in section 9, click to talk) is built on top of it. Only Claude Code
-can run an application agent, against the one CLI version its guard was
-recorded on (`APP_RECORDED_CLI`); every other backend refuses one, rule by
-rule. `docs/app-agents/` holds the schemas, the guide (`running.md`), the skill that makes one (`make-app-agent/`) and what each
-backend can enforce.
+Not kept here, because it goes stale:
+
+- what each round built: `CHANGELOG.md`, newest first;
+- what was measured: `bench/FINDINGS.md`;
+- what is installed: `agentvoice diagnostics`, and the last line of
+  `~/.local/state/agentvoice/deploys.log`;
+- what nobody has tried by hand: `docs/multi-agent-hand-test.md` and
+  `docs/app-agents-hand-test.md`.
+
+`docs/app-agents/` holds the application agents' schemas, guide (`running.md`), the
+skill that makes one (`make-app-agent/`) and what each backend can enforce.
 
 ---
 

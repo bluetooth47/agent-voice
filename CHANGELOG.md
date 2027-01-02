@@ -5,6 +5,14 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Working on the code (2027-01-01)
+
+- **The rules are one page**, `AGENTS.md`, which every coding agent reads; `CLAUDE.md` loads it.
+  The rest moved, word for word, into guides in `docs/dev/`, one for each kind of change.
+- **A skill, `agentvoice-dev`**, gives the steps of a change and what else to update.
+- **`docs/CODEBASE.md`** has the modules it was missing, and a test that fails when a new one is
+  left out.
+
 ## Application agents, version 2 (from 2026-12-27)
 
 - **Make one by talking.** The skill `make-app-agent` (Tools & skills, Add a

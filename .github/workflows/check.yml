@@ -1,4 +1,4 @@
-# The same gate CLAUDE.md asks for before every commit, run where it cannot
+# The same gate AGENTS.md asks for before every commit, run where it cannot
 # be forgotten. It needs nothing but pytest: the daemon imports numpy, piper,
 # onnxruntime and the rest lazily, inside the functions that use them, so the
 # suite runs in seconds without a single machine-learning wheel.

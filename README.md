@@ -432,7 +432,8 @@ clone, not the plugin folder: Omarchy reloads the whole shell when anything
 there changes. `bin/agentvoice-deploy` puts a checked commit on the desktop.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change.
-- [CLAUDE.md](CLAUDE.md): the working rules, for people and agents alike.
+- [AGENTS.md](AGENTS.md): the working rules, for people and agents alike, and
+  the guides in [docs/dev/](docs/dev/).
 - [docs/CODEBASE.md](docs/CODEBASE.md): how the code is laid out and fits
   together.
 - [CHANGELOG.md](CHANGELOG.md): what each milestone changed.
